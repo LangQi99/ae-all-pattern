@@ -36,6 +36,7 @@ import io.github.langqi99.aeallpattern.aggregate.AggregatePatternRef;
 import io.github.langqi99.aeallpattern.aggregate.AggregatePatternSelection;
 import io.github.langqi99.aeallpattern.aggregate.AggregatePatternSelectionMenu;
 import io.github.langqi99.aeallpattern.aggregate.AggregatePatternSearch;
+import io.github.langqi99.aeallpattern.aggregate.AggregateProviderRefreshService;
 import io.github.langqi99.aeallpattern.aggregate.AggregateRecipe;
 import io.github.langqi99.aeallpattern.aggregate.AggregateSearchMode;
 import io.github.langqi99.aeallpattern.network.AggregateSearchPayload;
@@ -2522,6 +2523,71 @@ public final class CoreGameTests {
             }
             helper.succeed();
         });
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 100)
+    public static void mePackagingProviderRestoresAggregateRecipesAfterReload(GameTestHelper helper) {
+        var crafter = BuiltInRegistries.BLOCK.getOptional(
+                new ResourceLocation("packagedexcrafting", "ender_crafter"));
+        var providerBlock = BuiltInRegistries.BLOCK.getOptional(
+                new ResourceLocation("packagedauto", "packaging_provider"));
+        if (crafter.isEmpty() || providerBlock.isEmpty()) {
+            helper.succeed();
+            return;
+        }
+        BlockPos crafterPos = new BlockPos(0, 1, 0);
+        helper.setBlock(crafterPos, crafter.get());
+        BlockEntity machine = Objects.requireNonNull(blockEntity(helper, crafterPos));
+        var adapter = MachineAdapterRegistry.find(helper.getLevel(), machine).orElseThrow();
+        RecipeSnapshot recipe = RecipeIndexService.catalog(helper.getLevel(), machine, adapter).recipes().get(0);
+        var server = helper.getLevel().getServer();
+        var library = AggregatePatternLibrary.get(server);
+        ResourceLocation catalyst = new ResourceLocation("packagedexcrafting", "ender_crafter");
+        AggregatePatternRef ref = library.put(server, catalyst, "block.packagedexcrafting.ender_crafter",
+                List.of(AggregateRecipe.from(recipe)));
+        ItemStack aggregate = new ItemStack(ModItems.AGGREGATE_PATTERN.get());
+        ModDataComponents.setAggregatePattern(aggregate, ref);
+
+        BlockPos providerPos = new BlockPos(1, 1, 0);
+        helper.setBlock(providerPos, providerBlock.get());
+        helper.runAfterDelay(5, () -> {
+            BlockEntity provider = Objects.requireNonNull(blockEntity(helper, providerPos));
+            try {
+                Object handler = provider.getClass().getMethod("getItemHandler").invoke(provider);
+                handler.getClass().getMethod("setStackInSlot", int.class, ItemStack.class)
+                        .invoke(handler, 0, aggregate);
+            } catch (ReflectiveOperationException error) {
+                throw new IllegalStateException("Unable to fill the ME packaging provider", error);
+            }
+            // Rebuild the block entity from NBT, which reads the inventory before a level is set.
+            BlockPos absolute = provider.getBlockPos();
+            var saved = provider.saveWithFullMetadata();
+            helper.getLevel().removeBlockEntity(absolute);
+            BlockEntity restored = Objects.requireNonNull(BlockEntity.loadStatic(
+                    absolute, helper.getLevel().getBlockState(absolute), saved));
+            helper.getLevel().setBlockEntity(restored);
+        });
+        helper.runAfterDelay(15, () -> {
+            assertValueEqual(helper, packagingRecipeCount(helper, providerPos), 1,
+                    "reloaded ME packaging provider did not restore its aggregate recipes");
+            library.replace(server, ref.libraryId(), catalyst,
+                    "block.packagedexcrafting.ender_crafter", List.of());
+            AggregateProviderRefreshService.requestRefresh(server);
+        });
+        helper.runAfterDelay(25, () -> {
+            assertValueEqual(helper, packagingRecipeCount(helper, providerPos), 0,
+                    "ME packaging provider kept recipes from a replaced aggregate catalog");
+            helper.succeed();
+        });
+    }
+
+    private static int packagingRecipeCount(GameTestHelper helper, BlockPos pos) {
+        BlockEntity provider = Objects.requireNonNull(blockEntity(helper, pos));
+        try {
+            return ((List<?>) provider.getClass().getField("recipeList").get(provider)).size();
+        } catch (ReflectiveOperationException error) {
+            throw new IllegalStateException("Unable to inspect the ME packaging provider", error);
+        }
     }
 
     private static IPatternDetails assertAggregatePackageWorkflow(

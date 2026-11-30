@@ -174,15 +174,37 @@ public final class ClientJeiAggregateScanner {
             return false;
         }
         var block = BuiltInRegistries.BLOCK.get(entry.catalystId());
-        ItemStack catalyst = block == null ? ItemStack.EMPTY : block.asItem().getDefaultInstance();
+        ItemStack catalyst = block == null
+                ? ItemStack.EMPTY : ClientRecipeMachineResolver.recipeViewerCatalyst(block);
         ScanTarget target = new ScanTarget(
                 BlockPos.ZERO, entry.catalystId(), entry.machineTranslationKey(), entry.libraryId());
         if (catalyst.isEmpty()
                 || (block == Blocks.AIR && !entry.catalystId().equals(BuiltInRegistries.BLOCK.getKey(Blocks.AIR)))) {
-            uploadRefresh(List.of(), target);
+            skipRefresh(target, "the machine block is unknown on this client");
             return true;
         }
         return startScan(runtime.orElseThrow(), catalyst, target, false);
+    }
+
+    /** True when the machine's category still exists and no longer has any recipe. */
+    private static boolean isEmptiedCategory(
+            IRecipeManager manager, IFocus<ItemStack> catalystFocus, ItemStack catalyst) {
+        List<IRecipeCategory<?>> categories = manager.createRecipeCategoryLookup()
+                .limitFocus(List.of(catalystFocus))
+                .includeHidden()
+                .get()
+                .toList();
+        IRecipeCategory<?> category = findNativeCategory(categories, catalyst);
+        return category != null
+                && allowsCategory(BuiltInRegistries.ITEM.getKey(catalyst.getItem()),
+                        category.getRecipeType().getUid())
+                && manager.createRecipeLookup(category.getRecipeType())
+                        .includeHidden().get().findAny().isEmpty();
+    }
+
+    private static void skipRefresh(ScanTarget target, String reason) {
+        AggregateStartupRefreshService.skipCurrent(
+                target.replacementLibraryId(), target.catalystId(), reason);
     }
 
     public static boolean isBusy() {
@@ -225,7 +247,12 @@ public final class ClientJeiAggregateScanner {
         }
         if (categories.isEmpty()) {
             if (target.replacementLibraryId() != null) {
-                uploadRefresh(List.of(), target);
+                // JEI omits categories without visible recipes from the normal lookup.
+                if (isEmptiedCategory(runtime.getRecipeManager(), catalystFocus, catalyst)) {
+                    uploadRefresh(List.of(), target);
+                } else {
+                    skipRefresh(target, "JEI found no recipe category for the machine");
+                }
             } else if (notifyPlayer) {
                 show("message.aeallpattern.generator.no_jei_recipes");
             }
@@ -239,7 +266,7 @@ public final class ClientJeiAggregateScanner {
         if (category == null || !allowsCategory(
                 BuiltInRegistries.ITEM.getKey(catalyst.getItem()), category.getRecipeType().getUid())) {
             if (target.replacementLibraryId() != null) {
-                uploadRefresh(List.of(), target);
+                skipRefresh(target, "JEI found no usable recipe category for the machine");
             } else if (notifyPlayer) {
                 show("message.aeallpattern.generator.no_jei_recipes");
             }
@@ -342,6 +369,7 @@ public final class ClientJeiAggregateScanner {
             Set<String> seen = new HashSet<>();
             int index = 0;
             boolean truncated = false;
+            boolean aborted = false;
             int[] lastNotify = {0};
             try {
                 if (kind == AggregatePatternKind.CRAFTING) {
@@ -376,9 +404,11 @@ public final class ClientJeiAggregateScanner {
                     }
                 }
             } catch (RuntimeException error) {
+                aborted = true;
                 io.github.langqi99.aeallpattern.AeAllPattern.LOGGER.debug(
                         "vanilla recipe scan aborted after {} recipes", index, error);
             }
+            final boolean wasAborted = aborted;
             final boolean wasTruncated = truncated;
             final List<AggregateRecipe> frozen = List.copyOf(result);
             net.minecraft.client.Minecraft.getInstance().execute(() -> {
@@ -386,6 +416,10 @@ public final class ClientJeiAggregateScanner {
                 if (wasTruncated && notifyPlayer) {
                     show("message.aeallpattern.generator.truncated",
                             String.valueOf(recipeLimit), String.valueOf(frozen.size()));
+                }
+                if (wasAborted && target.replacementLibraryId() != null) {
+                    skipRefresh(target, "the recipe scan failed");
+                    return;
                 }
                 upload(frozen, target);
             });
@@ -647,6 +681,11 @@ public final class ClientJeiAggregateScanner {
             if (notifyPlayer && index < categoryRecipes.size()) {
                 show("message.aeallpattern.generator.truncated",
                         String.valueOf(recipeLimit), String.valueOf(destination.size()));
+            }
+            if (target.replacementLibraryId() != null
+                    && destination.isEmpty() && !categoryRecipes.isEmpty()) {
+                skipRefresh(target, "none of the recipes JEI listed could be read");
+                return;
             }
             upload(destination, target);
         }

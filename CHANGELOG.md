@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Restore Aggregate Pattern recipes in ME Packaging Providers after a restart or chunk reload, and update loaded providers when a catalog is replaced.
+- World-entry rescans now use the same workstation mapping as a first scan, and keep the saved catalog when the recipe viewer cannot find or read the machine's recipes.
+
 ## 0.2.8-beta.1 - 2026-10-28
 
 - Restore output-only Aggregate Pattern search by default, with separate Outputs, Inputs and All controls. Search and bulk selection apply across the complete catalog (Issue #24).

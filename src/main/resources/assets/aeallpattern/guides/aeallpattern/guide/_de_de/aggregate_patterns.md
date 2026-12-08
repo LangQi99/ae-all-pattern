@@ -12,10 +12,10 @@ item_ids:
 
 1. Installiere JEI oder EMI mit TooManyRecipeViewers auf dem Client.
 2. Halte einen All Pattern Generator und **schleiche + rechtsklicke die Maschine/den Controller**.
-3. Lege das resultierende Aggregat-Muster in einen AE2-Musteranbieter oder ein unterstütztes Anbieter-Addon.
+3. Lege das resultierende Aggregat-Muster in einen ME Schablonen-Provider oder ein unterstütztes Anbieter-Addon.
 4. Versorge die Maschine mit Energie und richte ihre Item-/Flüssigkeits-Ein- und -Ausgänge ein. Führe fertige Produkte zum ME-Netzwerk zurück.
 
-Werkbank-Muster verwenden einen Molekularen Assembler. Verarbeitungsmuster benötigen weiterhin die tatsächliche Maschine; das Erzeugen eines Musters baut oder versorgt sie nicht.
+Fertigungsschablonen verwenden einen Molekularassembler. Verarbeitungsschablonen benötigen weiterhin die tatsächliche Maschine; das Erzeugen eines Musters baut oder versorgt sie nicht.
 
 ## Einen Katalog verwalten
 

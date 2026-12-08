@@ -9,11 +9,11 @@ item_ids:
 
 # Tianshu-Muster-Router
 
-Der Router wählt eine Rezeptroute, wenn mehrere Muster denselben Gegenstand produzieren. **Er ist keine Crafting-CPU, kein Musteranbieter und keine Maschine.** Behalte deine gewöhnliche AE2-Crafting-CPU und deine Produktionsmaschinen.
+Der Router wählt eine Rezeptroute, wenn mehrere Muster denselben Gegenstand produzieren. **Er ist keine Fertigungs-CPU, kein ME Schablonen-Provider und keine Maschine.** Behalte deine gewöhnliche AE2-Fertigungs-CPU und deine Produktionsmaschinen.
 
 1. Verbinde den Router mit demselben ME-Netzwerk und stelle sicher, dass er online ist.
 2. Rechtsklicke den Router, um die Standard-Routing-Präferenzen des Netzwerks zu bearbeiten.
-3. Fordere einen Gegenstand in einem Crafting-Terminal an. Der Crafting-Bestätigungsbildschirm bietet temporäre Präferenzen für diesen Auftrag.
+3. Fordere einen Gegenstand in einer ME-Fertigungskonsole an. Der Crafting-Bestätigungsbildschirm bietet temporäre Präferenzen für diesen Auftrag.
 
 Machbarkeit kommt immer zuerst. Andere Präferenzen können kürzere Abhängigkeitsketten, mehr verfügbare Materialien, höhere Ausgabe pro Durchlauf oder weniger Warten auf beschäftigte Maschinen bevorzugen. Ordne diese Präferenzen nach Bedarf neu, kehre sie um oder deaktiviere sie.
 

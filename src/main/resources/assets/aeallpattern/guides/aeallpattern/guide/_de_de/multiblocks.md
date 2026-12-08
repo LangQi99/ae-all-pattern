@@ -12,7 +12,7 @@ Schleiche + rechtsklicke einen **Controller-Block** mit dem Generator, nicht ein
 
 Die Integration löst die Struktur-/Controller-Zugehörigkeit auf, statt anhand des Symbols zu raten. Wenn ein Controller zu mehreren Strukturen gehört, müssen deren Verarbeitungsrezepte erfasst werden, ohne nicht verwandte Maschinen einzubeziehen. Die Strukturdefinitionen und Rezepte deines Packs müssen zuerst erfolgreich geladen werden.
 
-Dies betrifft die **Erzeugung von Aggregat-Mustern**, nicht die automatische Linker-Unterstützung. Verbinde den Musteranbieter mit den tatsächlichen Eingabe-Ports und führe fertige Ausgaben zurück zu AE. Stelle Energie, besondere Ressourcen und Multiblock-Bildungsanforderungen bereit.
+Dies betrifft die **Erzeugung von Aggregat-Mustern**, nicht die automatische Linker-Unterstützung. Verbinde den ME Schablonen-Provider mit den tatsächlichen Eingabe-Ports und führe fertige Ausgaben zurück zu AE. Stelle Energie, besondere Ressourcen und Multiblock-Bildungsanforderungen bereit.
 
 ## Keine Rezepte oder unvollständige Muster?
 

@@ -61,6 +61,31 @@ class LangFilesTest {
         }
     }
 
+    /** German text must use AE2's own German names, or players cannot find the items in JEI/EMI. */
+    @Test
+    void germanUsesAe2Terminology() throws IOException {
+        List<String> nonAe2Terms = List.of("Musteranbieter", "Molekularer Assembler", "Crafting-CPU",
+                "Crafting-Terminal", "Certus-Quarz", "Herstellungsmuster", "Verarbeitungsmuster",
+                "Handbuch öffnen", "anvisierst");
+        List<String> texts = new ArrayList<>();
+        load("de_de").entrySet().forEach(entry -> texts.add(entry.getKey() + ": " + entry.getValue().getAsString()));
+        Path guide = Path.of("src/main/resources/assets/aeallpattern/guides/aeallpattern/guide/_de_de");
+        try (var pages = Files.list(guide)) {
+            for (Path page : pages.toList()) {
+                texts.add(page.getFileName() + ": " + Files.readString(page));
+            }
+        }
+        List<String> offending = new ArrayList<>();
+        for (String text : texts) {
+            for (String term : nonAe2Terms) {
+                if (text.contains(term)) {
+                    offending.add(term + " in " + text.substring(0, Math.min(80, text.length())));
+                }
+            }
+        }
+        assertEquals(List.of(), offending);
+    }
+
     @Test
     void noEmptyValues() throws IOException {
         JsonObject de = load("de_de");

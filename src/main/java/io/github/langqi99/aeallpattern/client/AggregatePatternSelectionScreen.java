@@ -96,7 +96,8 @@ public final class AggregatePatternSelectionScreen extends AbstractContainerScre
     private int currentResultPage;
     private int resultPageCount = 1;
     private boolean initialPageRequested;
-    private int scrollOffset;
+    /** First visible grid row; the grid scrolls by whole rows so columns stay put. */
+    private int scrollRow;
     private boolean draggingScrollbar;
     private int columns = DEFAULT_COLUMNS;
     private int visibleRows = MIN_VISIBLE_ROWS;
@@ -113,11 +114,13 @@ public final class AggregatePatternSelectionScreen extends AbstractContainerScre
     @Override
     protected void init() {
         String retainedSearch = searchBox == null ? "" : searchBox.getValue();
+        int firstVisibleEntry = scrollRow * columns;
         updateAdaptiveDimensions();
         super.init();
         optionButtons.clear();
         searchModeButtons.clear();
-        scrollOffset = 0;
+        // A resize can change the column count; keep the first visible recipe near the top.
+        scrollRow = SelectionGridScroll.rowForEntry(firstVisibleEntry, columns);
         int outputWidth = searchModeButtonWidth("output");
         int inputWidth = searchModeButtonWidth("input");
         int allWidth = searchModeButtonWidth("all");
@@ -149,7 +152,7 @@ public final class AggregatePatternSelectionScreen extends AbstractContainerScre
             searchDirty = true;
             pendingRequestId = null;
             currentResultPage = 0;
-            scrollOffset = 0;
+            scrollRow = 0;
             clampScroll();
         });
         int buttonY = topPos + imageHeight - 24;
@@ -203,7 +206,7 @@ public final class AggregatePatternSelectionScreen extends AbstractContainerScre
         searchBox.setMessage(searchHint());
         searchDirty = false;
         currentResultPage = 0;
-        scrollOffset = 0;
+        scrollRow = 0;
         draggingScrollbar = false;
         requestResultPage(0);
     }
@@ -384,8 +387,7 @@ public final class AggregatePatternSelectionScreen extends AbstractContainerScre
     }
 
     private void clampScroll() {
-        int maxScroll = Math.max(0, menu.entries().size() - visibleSlots());
-        scrollOffset = Math.clamp(scrollOffset, 0, maxScroll);
+        scrollRow = SelectionGridScroll.clampRow(scrollRow, menu.entries().size(), columns, visibleRows);
     }
 
     private int visibleSlots() {
@@ -398,8 +400,8 @@ public final class AggregatePatternSelectionScreen extends AbstractContainerScre
             return true;
         }
         if (!settingsPage && scrollY != 0) {
-            scrollOffset -= (int) Math.signum(scrollY);
-            clampScroll();
+            scrollRow = SelectionGridScroll.scrollByWheel(
+                    scrollRow, scrollY, hasShiftDown(), menu.entries().size(), columns, visibleRows);
             return true;
         }
         return false;
@@ -496,7 +498,7 @@ public final class AggregatePatternSelectionScreen extends AbstractContainerScre
                 payload.totalResults(),
                 payload.selectedResults());
         searchPending = false;
-        scrollOffset = 0;
+        scrollRow = 0;
         updatePageButtons();
         clampScroll();
     }
@@ -561,11 +563,9 @@ public final class AggregatePatternSelectionScreen extends AbstractContainerScre
         }
         int trackY = topPos + GRID_TOP;
         int trackHeight = visibleRows * SLOT_PITCH - 1;
-        int thumbHeight = Math.max(12, trackHeight * visibleSlots() / total);
-        int maxScroll = total - visibleSlots();
+        int thumbHeight = thumbHeight(trackHeight, total);
         double relative = (mouseY - trackY - thumbHeight / 2.0) / Math.max(1.0, trackHeight - thumbHeight);
-        scrollOffset = (int) Math.round(Math.clamp(relative, 0.0, 1.0) * maxScroll);
-        clampScroll();
+        scrollRow = SelectionGridScroll.rowForThumb(relative, total, columns, visibleRows);
     }
 
     private int slotIndexAt(double mouseX, double mouseY) {
@@ -589,7 +589,7 @@ public final class AggregatePatternSelectionScreen extends AbstractContainerScre
     }
 
     private int visibleOrderIndex(int slotIndex) {
-        int target = scrollOffset + slotIndex;
+        int target = scrollRow * columns + slotIndex;
         return target < menu.entries().size() ? target : -1;
     }
 
@@ -622,7 +622,7 @@ public final class AggregatePatternSelectionScreen extends AbstractContainerScre
         }
         int hoveredSlot = slotIndexAt(mouseX, mouseY);
         for (int slotIndex = 0; slotIndex < visibleSlots(); slotIndex++) {
-            int entryIndex = scrollOffset + slotIndex;
+            int entryIndex = scrollRow * columns + slotIndex;
             if (entryIndex >= entries.size()) {
                 break;
             }
@@ -677,10 +677,16 @@ public final class AggregatePatternSelectionScreen extends AbstractContainerScre
         int trackY = topPos + GRID_TOP;
         int trackHeight = visibleRows * SLOT_PITCH - 1;
         graphics.fill(trackX, trackY, trackX + SCROLLBAR_WIDTH, trackY + trackHeight, SCROLLBAR_TRACK);
-        int thumbHeight = Math.max(12, trackHeight * visibleSlots() / total);
-        int maxScroll = total - visibleSlots();
-        int thumbY = trackY + (trackHeight - thumbHeight) * scrollOffset / Math.max(1, maxScroll);
+        int thumbHeight = thumbHeight(trackHeight, total);
+        int thumbY = trackY + SelectionGridScroll.thumbOffset(
+                scrollRow, trackHeight, thumbHeight, total, columns, visibleRows);
         graphics.fill(trackX, thumbY, trackX + SCROLLBAR_WIDTH, thumbY + thumbHeight, SCROLLBAR_THUMB);
+    }
+
+    /** Thumb size follows the share of rows that are visible. */
+    private int thumbHeight(int trackHeight, int total) {
+        int rows = Math.max(1, SelectionGridScroll.totalRows(total, columns));
+        return Math.min(trackHeight, Math.max(12, trackHeight * visibleRows / rows));
     }
 
     private void renderMainTabs(GuiGraphics graphics, int mouseX, int mouseY) {

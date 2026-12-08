@@ -10,7 +10,7 @@ item_ids:
 
 # All Pattern Linker und Binder
 
-Der Linker veröffentlicht **live virtuelle Verarbeitungsmuster** von unterstützten Maschinenadaptern. Er unterscheidet sich vom Generator, der Rezept-Viewer-Kataloge in physische Aggregat-Muster einliest.
+Der Linker veröffentlicht **live virtuelle Verarbeitungsschablonen** von unterstützten Maschinenadaptern. Er unterscheidet sich vom Generator, der Rezept-Viewer-Kataloge in physische Aggregat-Muster einliest.
 
 1. Verbinde einen All Pattern Linker mit einem mit Energie versorgten ME-Netzwerk mit einem verfügbaren Kanal.
 2. Halte einen All Pattern Binder und **schleiche + rechtsklicke den Linker**, um ihn auszuwählen.
@@ -21,7 +21,7 @@ Der Linker verwendet einen Kanal und 2 AE/t. Er puffert akzeptierte Eingaben, be
 
 ## Welche Maschinen funktionieren?
 
-Das Binden erfordert einen implementierten Maschinenadapter. Dass die Rezepte einer Maschine in JEI sichtbar sind, bedeutet **nicht**, dass der Linker sie binden kann. Für einen generischen oder benutzerdefinierten Multiblock versuche stattdessen den Generator und einen Musteranbieter.
+Das Binden erfordert einen implementierten Maschinenadapter. Dass die Rezepte einer Maschine in JEI sichtbar sind, bedeutet **nicht**, dass der Linker sie binden kann. Für einen generischen oder benutzerdefinierten Multiblock versuche stattdessen den Generator und einen ME Schablonen-Provider.
 
 Prüfe, dass der Linker online ist, sein Kanal verfügbar ist, die Maschine/der Chunk geladen ist und die konfigurierten Distanz-/Dimensionsregeln die Bindung erlauben.
 

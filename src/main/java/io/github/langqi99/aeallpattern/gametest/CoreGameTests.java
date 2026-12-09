@@ -2911,6 +2911,52 @@ public final class CoreGameTests {
     }
 
     @GameTest(template = "empty", timeoutTicks = 60)
+    public static void serverStopClearsPendingExpansions(GameTestHelper helper) {
+        net.minecraft.server.MinecraftServer server = helper.getLevel().getServer();
+        ItemStack cached = cacheTestAggregate(helper, "server_stop_cached", 0);
+        List<AggregateRecipe> recipes = new ArrayList<>();
+        for (int index = 0; index < 600; index++) {
+            recipes.add(new AggregateRecipe(
+                    "server-stop-" + index,
+                    new ResourceLocation("aeallpattern", "server_stop_" + index),
+                    AggregatePatternKind.PROCESSING,
+                    List.of(Objects.requireNonNull(GenericStack.fromItemStack(new ItemStack(Items.RAW_COPPER, 1 + index % 64)))),
+                    List.of(Objects.requireNonNull(GenericStack.fromItemStack(new ItemStack(Items.COPPER_INGOT)))),
+                    1));
+        }
+        AggregatePatternRef ref = AggregatePatternLibrary.get(server).put(
+                server, new ResourceLocation("aeallpattern", "server_stop_pending"),
+                "block.aeallpattern.native_pattern_test_machine", recipes);
+        ItemStack pending = new ItemStack(ModItems.AGGREGATE_PATTERN.get());
+        ModDataComponents.setAggregatePattern(pending, ref);
+
+        assertValueEqual(helper, AggregatePatternExpander.expand(cached, helper.getLevel()).size(), 1,
+                "server-stop cache aggregate did not expand");
+        AggregatePatternExpander.setSynchronous(false);
+        try {
+            boolean[] calledBack = {false};
+            helper.assertFalse(AggregatePatternExpander.expandScheduledWithStatus(
+                            pending, helper.getLevel(), () -> calledBack[0] = true).complete(),
+                    "600-recipe aggregate should start as a pending scheduled expansion");
+
+            AggregatePatternExpander.clearServerState(server);
+            for (int tick = 0; tick < 50; tick++) {
+                AggregatePatternExpander.tickServer(server);
+            }
+            helper.assertFalse(calledBack[0],
+                    "a pending expansion survived server stop and called back into its old provider");
+            AggregatePatternExpander.ScheduledExpansion afterStop =
+                    AggregatePatternExpander.expandScheduledWithStatus(cached, helper.getLevel(), null);
+            helper.assertFalse(afterStop.complete(), "server stop kept the expansion cache");
+        } finally {
+            // Drop the job the cache check just scheduled.
+            AggregatePatternExpander.clearServerState(server);
+            AggregatePatternExpander.setSynchronous(true);
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 60)
     public static void scheduledExpansionRetriesAfterRecipeReload(GameTestHelper helper) {
         AggregatePatternRef ref = AggregatePatternLibrary.get(helper.getLevel().getServer()).put(
                 helper.getLevel().getServer(),

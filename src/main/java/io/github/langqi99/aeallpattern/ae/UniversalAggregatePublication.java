@@ -164,6 +164,16 @@ public final class UniversalAggregatePublication {
         return new ArrayList<>(result);
     }
 
+    /** Drops completion refreshes still waiting for a grid; called on server stop. */
+    public static void clearDeferredState() {
+        synchronized (DEFERRED) {
+            DEFERRED.clear();
+        }
+        synchronized (LAST_REFRESH) {
+            LAST_REFRESH.clear();
+        }
+    }
+
     /** Server tick: runs completion refreshes that waited for their grid to boot. */
     public static void tickServer() {
         List<IGridNode> ready = new ArrayList<>();

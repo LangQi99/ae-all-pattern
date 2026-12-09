@@ -132,6 +132,17 @@ public final class AggregatePatternExpander {
         RECIPE_EXPANSION_CACHE.clear();
     }
 
+    /**
+     * Drops the server's pending scheduled expansions (without running their callbacks, which
+     * point at providers of the stopped world) and both expansion caches. Called on server stop
+     * so a singleplayer world reload does not keep the old world's providers reachable.
+     */
+    public static void clearServerState(MinecraftServer server) {
+        PENDING.remove(server);
+        EXPANSION_CACHE.remove(server);
+        RECIPE_EXPANSION_CACHE.remove(server);
+    }
+
     /** GameTest hook: forces the scheduled path to complete synchronously. */
     public static void setSynchronous(boolean value) {
         synchronousMode = value;

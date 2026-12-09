@@ -52,6 +52,12 @@ public final class AeAllPattern {
         MinecraftForge.EVENT_BUS.addListener(ModCommands::register);
         MinecraftForge.EVENT_BUS.addListener((net.minecraftforge.event.server.ServerStartedEvent event) ->
                 io.github.langqi99.aeallpattern.compat.CompatReport.logMissing());
+        MinecraftForge.EVENT_BUS.addListener((net.minecraftforge.event.server.ServerStoppedEvent event) -> {
+            AggregatePatternExpander.clearServerState(event.getServer());
+            AggregateProviderRefreshService.clearServerState(event.getServer());
+            io.github.langqi99.aeallpattern.ae.UniversalAggregatePublication.clearDeferredState();
+            io.github.langqi99.aeallpattern.network.AggregateGenerationService.clearUploads();
+        });
         MinecraftForge.EVENT_BUS.addListener((TickEvent.ServerTickEvent event) -> {
             if (event.phase == TickEvent.Phase.END) {
                 PackagedAutoAggregateCompat.tickServer();

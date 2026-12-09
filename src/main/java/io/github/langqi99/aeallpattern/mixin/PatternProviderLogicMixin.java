@@ -3,11 +3,12 @@ package io.github.langqi99.aeallpattern.mixin;
 import appeng.api.crafting.IPatternDetails;
 import appeng.api.crafting.PatternDetailsHelper;
 import appeng.api.networking.IManagedGridNode;
-import appeng.api.networking.crafting.ICraftingProvider;
 import appeng.api.stacks.AEKey;
 import appeng.helpers.patternprovider.PatternProviderLogic;
 import appeng.helpers.patternprovider.PatternProviderLogicHost;
 import appeng.util.inv.AppEngInternalInventory;
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import io.github.langqi99.aeallpattern.aggregate.AggregatePatternExpander;
 import io.github.langqi99.aeallpattern.aggregate.AggregatePatternMarkerDetails;
 import io.github.langqi99.aeallpattern.aggregate.AggregateProviderRefreshService;
@@ -19,8 +20,6 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.gen.Invoker;
 import org.spongepowered.asm.mixin.injection.At;
-import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /** Expands one aggregate item into every child recipe published by the provider. */
 @Mixin(value = PatternProviderLogic.class, remap = false)
@@ -41,16 +40,24 @@ public abstract class PatternProviderLogicMixin {
     @Final
     private Set<AEKey> patternInputs;
 
-    @Shadow @Final private IManagedGridNode mainNode;
-
     @Invoker("updatePatterns")
     public abstract void aeallpattern$rerunUpdatePatterns();
 
     @org.spongepowered.asm.mixin.Unique
     private List<IPatternDetails> aeallpattern$lastPublished = List.of();
 
-    @Inject(method = "updatePatterns", at = @At("HEAD"), cancellable = true)
-    private void aeallpattern$expandAggregatePatterns(CallbackInfo callback) {
+    /**
+     * Runs right before AE2's own {@code updatePatterns} hands the list to the grid. AE2's body has
+     * already decoded every slot (an aggregate decodes to its marker); this replaces that list with
+     * the published children, so the grid never sees a marker. The method is not cancelled, so
+     * other mods' TAIL injectors on {@code updatePatterns} (mae2, ExtendedAE Plus) still run and see
+     * the children.
+     */
+    @WrapOperation(method = "updatePatterns",
+            at = @At(value = "INVOKE",
+                    target = "Lappeng/api/networking/crafting/ICraftingProvider;"
+                            + "requestUpdate(Lappeng/api/networking/IManagedGridNode;)V"))
+    private void aeallpattern$expandAggregatePatterns(IManagedGridNode node, Operation<Void> requestUpdate) {
         var blockEntity = host.getBlockEntity();
         if (blockEntity.getLevel() instanceof net.minecraft.server.level.ServerLevel serverLevel) {
             AggregateProviderRefreshService.track(
@@ -59,7 +66,6 @@ public abstract class PatternProviderLogicMixin {
         }
         patterns.clear();
         patternInputs.clear();
-        patterns.removeIf(AggregatePatternMarkerDetails.class::isInstance);
         var level = blockEntity.getLevel();
         if (level != null) {
             for (var stack : patternInventory) {
@@ -84,7 +90,6 @@ public abstract class PatternProviderLogicMixin {
             }
         }
 
-        patternInputs.clear();
         for (IPatternDetails pattern : patterns) {
             for (IPatternDetails.IInput input : pattern.getInputs()) {
                 for (var possibleInput : input.getPossibleInputs()) {
@@ -97,8 +102,7 @@ public abstract class PatternProviderLogicMixin {
         // the next terminal open, which is the reported lag. Only publish on real changes.
         if (!aeallpattern$lastPublished.equals(patterns)) {
             aeallpattern$lastPublished = List.copyOf(patterns);
-            ICraftingProvider.requestUpdate(mainNode);
+            requestUpdate.call(node);
         }
-        callback.cancel();
     }
 }

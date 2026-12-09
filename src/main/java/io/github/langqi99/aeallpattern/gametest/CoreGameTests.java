@@ -69,6 +69,7 @@ import net.minecraft.core.Direction;
 import net.minecraft.core.GlobalPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.gametest.framework.GameTestAssertException;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
@@ -1196,6 +1197,58 @@ public final class CoreGameTests {
             helper.assertTrue(Objects.requireNonNull(provider.getMainNode().getGrid()).getCraftingService()
                             .isCraftable(AEItemKey.of(firstOutput)),
                     "AE network crafting service did not receive the expanded aggregate pattern");
+            helper.succeed();
+        });
+    }
+
+    /**
+     * Other mods (mae2's pattern P2P refresh, ExtendedAE Plus' smart doubling) hook the TAIL of
+     * AE2's {@code updatePatterns}. The aggregate expansion must let AE2's body finish so those
+     * hooks run, and they must already see the published children instead of the marker. The
+     * GameTest-only probe mixin from {@code aeallpattern.gametest.mixins.json} stands in for them.
+     */
+    @GameTest(template = "empty", timeoutTicks = 80)
+    public static void updatePatternsLetsOtherTailInjectorsRun(GameTestHelper helper) {
+        BlockPos providerPos = new BlockPos(1, 1, 1);
+        BlockPos energyPos = new BlockPos(1, 1, 2);
+        BlockPos furnacePos = new BlockPos(3, 1, 1);
+        helper.setBlock(providerPos, AEBlocks.PATTERN_PROVIDER.block());
+        helper.setBlock(energyPos, AEBlocks.CREATIVE_ENERGY_CELL.block());
+        helper.setBlock(furnacePos, Blocks.FURNACE);
+
+        helper.runAfterDelay(10, () -> {
+            PatternProviderBlockEntity provider = Objects.requireNonNull(blockEntity(helper, providerPos));
+            FurnaceBlockEntity furnace = Objects.requireNonNull(blockEntity(helper, furnacePos));
+            var adapter = MachineAdapterRegistry.find(helper.getLevel(), furnace).orElseThrow();
+            var catalog = RecipeIndexService.catalog(helper.getLevel(), furnace, adapter);
+            ItemStack aggregate = new ItemStack(ModItems.AGGREGATE_PATTERN.get());
+            AggregatePatternData captured = AggregatePatternData.capture(furnace, adapter, catalog);
+            var ref = AggregatePatternLibrary.get(helper.getLevel().getServer()).put(
+                    helper.getLevel().getServer(), BuiltInRegistries.BLOCK.getKey(Blocks.FURNACE),
+                    captured.machineTranslationKey(), captured.recipes());
+            ModDataComponents.setAggregatePattern(aggregate, ref);
+
+            var logic = provider.getLogic();
+            logic.getPatternInv().setItemDirect(0, aggregate);
+            logic.updatePatterns();
+
+            List<?> seenAtTail;
+            try {
+                // Reflective: the probe is GameTest-only and absent from the release jar.
+                seenAtTail = (List<?>) Class.forName(
+                                "io.github.langqi99.aeallpattern.gametest.probe.UpdatePatternsTailProbe")
+                        .getMethod("lastSeen", Object.class).invoke(null, logic);
+            } catch (ReflectiveOperationException error) {
+                throw new GameTestAssertException("TAIL probe is not loaded: " + error);
+            }
+            helper.assertTrue(seenAtTail != null,
+                    "a TAIL injector on PatternProviderLogic.updatePatterns never ran");
+            assertValueEqual(helper, seenAtTail.size(), catalog.recipes().size(),
+                    "TAIL injectors did not see every published child pattern");
+            helper.assertTrue(seenAtTail.stream().noneMatch(AggregatePatternMarkerDetails.class::isInstance),
+                    "TAIL injectors saw the aggregate marker instead of its children");
+            assertValueEqual(helper, logic.getAvailablePatterns().size(), catalog.recipes().size(),
+                    "one aggregate item did not publish every child pattern");
             helper.succeed();
         });
     }

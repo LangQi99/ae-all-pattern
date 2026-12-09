@@ -113,6 +113,9 @@ legacyForge {
 
         gameTestServer {
             type = 'gameTestServer'
+            // GameTest-only probe mixins (stand-ins for other mods' injectors). The config and
+            // its classes are excluded from the release jar; only this run loads them.
+            programArguments.addAll '--mixin.config', 'aeallpattern.gametest.mixins.json'
             systemProperty 'aeallpattern.masterfulFixture', providers.gradleProperty('masterful_fixture').getOrElse('false')
             programArgument '--nogui'
             // Keep dependency-matrix tests away from the playable lab save. A
@@ -342,7 +345,13 @@ registerTaggedTest('testAmplifyingCyclePlanning', ['amplifying-cycle-planning'])
 registerTaggedTest('testAmplifyingCycleAdapter', ['amplifying-cycle-adapter'])
 registerTaggedTest('testAmplifyingCyclePolicy', ['amplifying-cycle-policy'])
 
+def gameTestProbeEntries = [
+        'aeallpattern.gametest.mixins.json',
+        'io/github/langqi99/aeallpattern/gametest/probe/**',
+]
+
 tasks.named('jar', Jar).configure {
+    exclude(gameTestProbeEntries)
     from(rootProject.file('LICENSE')) {
         into 'META-INF'
     }
@@ -458,6 +467,10 @@ def verifyReleaseJar = tasks.register('verifyReleaseJar') {
                     || nested[0].identifier.artifact != 'mixinextras-forge'
                     || !names.contains(nested[0].path)) {
                 throw new GradleException('Only the required MixinExtras runtime may be bundled')
+            }
+            if (names.any { it == 'aeallpattern.gametest.mixins.json'
+                    || it.startsWith('io/github/langqi99/aeallpattern/gametest/probe/') }) {
+                throw new GradleException('Release JAR must not contain the GameTest-only probe mixins')
             }
             if (names.any { it.startsWith('com/moakiee/thunderbolt/') }) {
                 throw new GradleException('Release JAR must not expose the upstream Thunderbolt package')

@@ -78,6 +78,11 @@ public final class ModCommands {
                 : records.stream().filter(record -> record.ownerId().equals(source.getPlayer().getUUID())).count();
         source.sendSuccess(() -> Component.literal(
                 "AE All Pattern: bindings=" + visible + ", recipeGeneration=" + RecipeIndexService.generation()), false);
+        var compat = io.github.langqi99.aeallpattern.compat.CompatReport.snapshot();
+        source.sendSuccess(() -> Component.literal("compat: applied=" + compat.applied().size()
+                + ", missing=" + compat.missing()
+                + ", notLoaded=" + compat.notLoaded()
+                + ", unsupportedHosts=" + compat.unsupportedHosts()), false);
         return (int) visible;
     }
 

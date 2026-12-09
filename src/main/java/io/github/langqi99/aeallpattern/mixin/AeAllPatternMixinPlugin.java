@@ -1,5 +1,7 @@
 package io.github.langqi99.aeallpattern.mixin;
 
+import io.github.langqi99.aeallpattern.compat.CompatReport;
+import io.github.langqi99.aeallpattern.compat.InjectorTargetCheck;
 import java.util.List;
 import java.util.Set;
 import net.minecraftforge.fml.loading.FMLLoader;
@@ -9,48 +11,64 @@ import org.spongepowered.asm.mixin.extensibility.IMixinInfo;
 
 public final class AeAllPatternMixinPlugin implements IMixinConfigPlugin {
     @Override public boolean shouldApplyMixin(String target, String mixin) {
+        String modId = requiredMod(mixin);
+        if (modId == null) {
+            return true;
+        }
+        boolean apply = loaded(modId);
+        if (apply && mixin.endsWith("ECOCraftingPatternBusBlockEntityMixin")) {
+            apply = !ecoHasCatalog();
+        } else if (apply && mixin.endsWith("ECOCraftingPatternBusCatalogMixin")) {
+            apply = ecoHasCatalog();
+        }
+        if (apply) {
+            CompatReport.markExpected(modId, mixin);
+        }
+        return apply;
+    }
+
+    /** Mod id an addon mixin depends on, or null for core mixins that always apply. */
+    static String requiredMod(String mixin) {
         if (mixin.contains("Ae2cs")) {
-            return loaded("ae2cs");
+            return "ae2cs";
         }
-        if (mixin.endsWith("ECOCraftingPatternBusBlockEntityMixin")) {
-            return loaded("neoecoae") && !ecoHasCatalog();
-        }
-        if (mixin.endsWith("ECOCraftingPatternBusCatalogMixin")) {
-            return loaded("neoecoae") && ecoHasCatalog();
+        if (mixin.endsWith("ECOCraftingPatternBusBlockEntityMixin")
+                || mixin.endsWith("ECOCraftingPatternBusCatalogMixin")) {
+            return "neoecoae";
         }
         if (mixin.endsWith("MePatternAssemblyBlockEntityMixin")) {
-            return loaded("useless_mod");
+            return "useless_mod";
         }
         if (mixin.endsWith("MatrixPatternStorageBlockEntityMixin")) {
-            return loaded("ae2lt");
+            return "ae2lt";
         }
         if (mixin.startsWith("io.github.langqi99.aeallpattern.mixin.ExtendedAePlus")) {
-            return loaded("extendedae_plus");
+            return "extendedae_plus";
         }
         if (mixin.startsWith("io.github.langqi99.aeallpattern.mixin.ExtendedAe")) {
-            return loaded("expatternprovider");
+            return "expatternprovider";
         }
         if (mixin.endsWith("PigmeePatternProviderBlockEntityMixin")) {
-            return loaded("ae2lt");
+            return "ae2lt";
         }
         if (mixin.endsWith("AdvPatternProviderLogicMixin")
                 || mixin.endsWith("AdvPatternEncoderMenuMixin")) {
-            return loaded("advanced_ae");
+            return "advanced_ae";
         }
         if (mixin.endsWith("StablePatternProviderLogicMixin")) {
-            return loaded("ae2ltpp");
+            return "ae2ltpp";
         }
         if (mixin.endsWith("OverloadedProviderPatternCatalogMixin")) {
-            return loaded("ae2lt");
+            return "ae2lt";
         }
         if (mixin.endsWith("AdvancedAlloyFurnaceAeManagerMixin")) {
-            return loaded("useless_mod");
+            return "useless_mod";
         }
         if (mixin.endsWith("PackagedAutoPackagingProviderItemHandlerMixin")
                 || mixin.endsWith("PackagedAutoPackagingProviderBlockEntityMixin")) {
-            return loaded("packagedauto");
+            return "packagedauto";
         }
-        return true;
+        return null;
     }
     private static boolean loaded(String modId) {
         return FMLLoader.getLoadingModList().getModFileById(modId) != null;
@@ -64,6 +82,23 @@ public final class AeAllPatternMixinPlugin implements IMixinConfigPlugin {
     @Override public String getRefMapperConfig() { return null; }
     @Override public void acceptTargets(Set<String> myTargets, Set<String> otherTargets) {}
     @Override public List<String> getMixins() { return null; }
-    @Override public void preApply(String target, ClassNode node, String mixin, IMixinInfo info) {}
-    @Override public void postApply(String target, ClassNode node, String mixin, IMixinInfo info) {}
+    @Override public void preApply(String target, ClassNode node, String mixin, IMixinInfo info) {
+        if (requiredMod(mixin) == null) {
+            return;
+        }
+        CompatReport.markTargetLoaded(mixin);
+        try {
+            List<String> missing = InjectorTargetCheck.missingTargets(info.getClassNode(0), node);
+            if (!missing.isEmpty()) {
+                CompatReport.markFailed(mixin, "injector target(s) not found in " + target + ": " + missing);
+            }
+        } catch (Throwable ignored) {
+            // The check is best effort; never let it break class loading.
+        }
+    }
+    @Override public void postApply(String target, ClassNode node, String mixin, IMixinInfo info) {
+        if (requiredMod(mixin) != null) {
+            CompatReport.markApplied(mixin);
+        }
+    }
 }

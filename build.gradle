@@ -153,6 +153,7 @@ legacyForge {
 mixin {
     add sourceSets.main, 'aeallpattern.refmap.json'
     config 'aeallpattern.mixins.json'
+    config 'aeallpattern.compat.mixins.json'
 }
 
 sourceSets.main.resources {
@@ -361,7 +362,7 @@ tasks.named('jar', Jar).configure {
                 'Implementation-Version': mod_version,
                 'Implementation-Vendor': mod_authors,
                 'Automatic-Module-Name': mod_group_id,
-                'MixinConfigs': 'aeallpattern.mixins.json',
+                'MixinConfigs': 'aeallpattern.mixins.json,aeallpattern.compat.mixins.json',
         )
     }
 }
@@ -474,6 +475,17 @@ def verifyReleaseJar = tasks.register('verifyReleaseJar') {
                     zip.getInputStream(zip.getEntry('aeallpattern.mixins.json')).getText('UTF-8'))
             if (mixinConfig.refmap != 'aeallpattern.refmap.json') {
                 throw new GradleException('Release Mixin config must load aeallpattern.refmap.json')
+            }
+            def compatEntry = zip.getEntry('aeallpattern.compat.mixins.json')
+            if (compatEntry == null) {
+                throw new GradleException('Release JAR is missing aeallpattern.compat.mixins.json')
+            }
+            def compatConfig = new groovy.json.JsonSlurper().parseText(zip.getInputStream(compatEntry).getText('UTF-8'))
+            if (compatConfig.refmap != 'aeallpattern.refmap.json') {
+                throw new GradleException('Release compat Mixin config must load aeallpattern.refmap.json')
+            }
+            if (compatConfig.required != false) {
+                throw new GradleException('Release compat Mixin config must not be required')
             }
             if (!refmap.contains('"broadcastChanges"') || !refmap.contains('m_38946_')) {
                 throw new GradleException(

@@ -45,7 +45,9 @@ the Mekanism factory addons and the other pack mods are not part of this profile
 ### 1.2 Local result (Forge 47.4.20 dev runtime, Windows)
 
 - Pack profile with the real pack jar ExtendedAE 1.4.21: `All 87 required tests passed :)`, no
-  `Compat layer expected but not active` warning, no mixin failure. Expected mods asserted:
+  `Compat layer expected but not active` warning, no mixin failure. Note: this is **not** a `missing=[]` verification. The only evidence is the absence of
+  `Compat layer expected but not active` WARN lines in the server log; no `/aeallpattern status` output was captured
+  (that stays check A2). Expected mods asserted:
   `aeallpattern,ae2,expatternprovider,extendedae_plus,advanced_ae,packagedauto,mekanism,appmek,jei`.
 - Same profile exactly as CI runs it (ExtendedAE 1.4.18 from Modrinth): `All 87 required tests passed :)`.
 - Default profile (JEI + Mekanism): unchanged, see the task report.
@@ -63,7 +65,9 @@ Expected (ICraftingPlan, ICraftingRequester, ICraftingCPU, Z, IActionSource, Cal
 The injector targets a six-argument `submitJob(..., IActionSource, Z)` that AE2 15.4.11 does not have. The inventory predicted
 the injector would be skipped (`require = 0`); under Mixin 0.8.5 in the Forge 47.4.20 dev runtime it is not. This matches the
 old CI comment (overloaded `CraftingService` targets). Whether the real pack launcher behaves differently is unknown, hence
-check A1 below is mandatory. Full log: kept by the task author as `task4-pack-eco-20.4.2-fail.log`.
+check A1 below is mandatory.
+
+Verified by `javap` on the jars: Neo ECO 20.4.2's `CraftingServiceMixin` injects into a 6-argument `CraftingService.submitJob(..., IActionSource, boolean)` overload, while AE2 15.4.10 and 15.4.11 (modmaven and the pack's own jar) only have the 5-argument `submitJob`. The failure is therefore not a dev-profile artifact; it is a real risk for the pack, to be confirmed in check A1.
 
 ## 2. Build the jar for the test instance
 

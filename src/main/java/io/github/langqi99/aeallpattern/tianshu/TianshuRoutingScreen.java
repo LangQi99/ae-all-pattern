@@ -131,14 +131,18 @@ public final class TianshuRoutingScreen extends AEBaseScreen<TianshuRoutingMenu>
 
     @Override
     public void drawFG(GuiGraphics graphics, int offsetX, int offsetY, int mouseX, int mouseY) {
-        graphics.drawString(
-                font,
-                Component.translatable("gui.aeallpattern.routing.aggregate_priority"),
-                8,
-                22,
-                0xFF404052,
-                false);
-        Icon.SORT_BY_AMOUNT.getBlitter().dest(99, 18).blit(graphics);
+        // The label must end before the priority field (x=119); the full name is in its tooltip.
+        // The decorative icon only shows when the label leaves room for it.
+        String label = Component.translatable("gui.aeallpattern.routing.aggregate_priority_short").getString();
+        boolean roomForIcon = font.width(label) <= 99 - 8 - 3;
+        int labelWidth = (roomForIcon ? 99 : 117) - 8 - 2;
+        String visibleLabel = font.width(label) <= labelWidth
+                ? label
+                : font.plainSubstrByWidth(label, Math.max(0, labelWidth - font.width("…"))) + "…";
+        graphics.drawString(font, visibleLabel, 8, 22, 0xFF404052, false);
+        if (roomForIcon) {
+            Icon.SORT_BY_AMOUNT.getBlitter().dest(99, 18).blit(graphics);
+        }
 
         graphics.fill(8, 36, 168, 50, 0xFFC7C7D2);
         graphics.renderOutline(8, 36, 160, 14, 0xFF777789);

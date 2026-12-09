@@ -30,7 +30,7 @@
   "gui.aeallpattern.routing.feasible_details": "When multiple recipes exist, prefer one with enough materials that can complete now",
   "gui.aeallpattern.routing.feasible_locked_short": "Feasibility (always first)  ✓",
   "gui.aeallpattern.routing.byproduct_orders": "Allow independent byproduct orders",
-  "gui.aeallpattern.routing.byproduct_orders_short": "Independent byproduct orders",
+  "gui.aeallpattern.routing.byproduct_orders_short": "Byproduct orders",
   "gui.aeallpattern.routing.byproduct_orders_details": "When enabled, a non-primary pattern output may be ordered directly. When disabled, byproducts are only reused inside the same order or returned alongside the primary output.",
   "gui.aeallpattern.routing.byproduct_orders_enabled": "Enabled: an entire recipe may run to obtain one of its byproducts",
   "gui.aeallpattern.routing.byproduct_orders_disabled": "Disabled by default to avoid accidentally ordering an expensive recipe for a small byproduct",

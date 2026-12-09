@@ -16,6 +16,7 @@ import io.github.langqi99.aeallpattern.client.ClientEvents;
 import io.github.langqi99.aeallpattern.config.AeAllPatternCommonConfig;
 import io.github.langqi99.aeallpattern.diagnostics.ModCommands;
 import io.github.langqi99.aeallpattern.machine.MachineAdapterRegistry;
+import io.github.langqi99.aeallpattern.machine.PackagedAutoAggregateCompat;
 import net.minecraftforge.eventbus.api.IEventBus;
 import net.minecraftforge.fml.common.Mod;
 import net.minecraftforge.fml.config.ModConfig;
@@ -51,6 +52,7 @@ public final class AeAllPattern {
         MinecraftForge.EVENT_BUS.addListener(ModCommands::register);
         MinecraftForge.EVENT_BUS.addListener((TickEvent.ServerTickEvent event) -> {
             if (event.phase == TickEvent.Phase.END) {
+                PackagedAutoAggregateCompat.tickServer();
                 AggregateProviderRefreshService.tickServer(event.getServer());
                 AggregatePatternExpander.tickServer(event.getServer());
             }

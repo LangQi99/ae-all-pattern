@@ -7,6 +7,7 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.Block;
 
 /** Resolves recipe-viewer workstations that differ from the clicked block. */
 public final class ClientRecipeMachineResolver {
@@ -64,7 +65,11 @@ public final class ClientRecipeMachineResolver {
     }
 
     public static ItemStack recipeViewerCatalyst(Level level, BlockPos machinePos) {
-        var block = level.getBlockState(machinePos).getBlock();
+        return recipeViewerCatalyst(level.getBlockState(machinePos).getBlock());
+    }
+
+    /** Same workstation for a first scan (clicked block) and a refresh (saved block id). */
+    public static ItemStack recipeViewerCatalyst(Block block) {
         ResourceLocation blockId = BuiltInRegistries.BLOCK.getKey(block);
         ResourceLocation catalystId = catalystAlias(blockId);
         ItemStack catalyst = BuiltInRegistries.ITEM.get(catalystId).getDefaultInstance();

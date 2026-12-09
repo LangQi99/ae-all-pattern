@@ -9,6 +9,7 @@ import dev.nolij.toomanyrecipeviewers.impl.ingredient.TMRVStack;
 import io.github.langqi99.aeallpattern.aggregate.*;
 import io.github.langqi99.aeallpattern.AeAllPattern;
 import io.github.langqi99.aeallpattern.client.ClientRecipeMachineResolver;
+import io.github.langqi99.aeallpattern.client.AggregateStartupRefreshService;
 import io.github.langqi99.aeallpattern.client.ClientJeiAggregateScanner;
 import io.github.langqi99.aeallpattern.recipe.RecipeFingerprint;
 import io.netty.buffer.Unpooled;
@@ -82,11 +83,13 @@ public final class EmiAggregateScanner {
         }
         try {
             Block block = BuiltInRegistries.BLOCK.get(entry.catalystId());
-            ItemStack machine = block == null ? ItemStack.EMPTY : block.asItem().getDefaultInstance();
+            ItemStack machine = block == null
+                    ? ItemStack.EMPTY : ClientRecipeMachineResolver.recipeViewerCatalyst(block);
             if (machine.isEmpty()
                     || (block == Blocks.AIR
                             && !entry.catalystId().equals(BuiltInRegistries.BLOCK.getKey(Blocks.AIR)))) {
-                ClientJeiAggregateScanner.uploadRefresh(List.of(), entry);
+                AggregateStartupRefreshService.skipCurrent(entry.libraryId(), entry.catalystId(),
+                        "the machine block is unknown on this client");
                 RUNNING.set(false);
                 return true;
             }
@@ -102,7 +105,8 @@ public final class EmiAggregateScanner {
             ResourceLocation categoryId = ClientJeiAggregateScanner.pickCategoryId(
                     categories.stream().map(EmiRecipeCategory::getId).toList(), catalystItemId);
             if (categoryId == null || !ClientJeiAggregateScanner.allowsCategory(catalystItemId, categoryId)) {
-                ClientJeiAggregateScanner.uploadRefresh(List.of(), entry);
+                AggregateStartupRefreshService.skipCurrent(entry.libraryId(), entry.catalystId(),
+                        "EMI found no usable recipe category for the machine");
                 RUNNING.set(false);
                 return true;
             }
@@ -153,6 +157,9 @@ public final class EmiAggregateScanner {
             Minecraft.getInstance().execute(() -> {
                 if (replacementLibraryId == null) {
                     show("message.aeallpattern.generator.no_item_recipes");
+                } else if (!candidates.isEmpty()) {
+                    AggregateStartupRefreshService.skipCurrent(replacementLibraryId, catalystId,
+                            "none of the recipes EMI listed could be read");
                 } else {
                     ClientJeiAggregateScanner.uploadRefresh(
                             List.of(), replacementLibraryId, catalystId, machineName);

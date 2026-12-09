@@ -5,6 +5,9 @@ import net.minecraftforge.common.ForgeConfigSpec;
 public final class AeAllPatternCommonConfig {
     public static final int MIN_AGGREGATE_RECIPE_LIMIT = 1;
     public static final int MAX_AGGREGATE_RECIPE_LIMIT = 1_048_576;
+    public static final int DEFAULT_EXPANSION_CACHE_ENTRIES = 1024;
+    public static final int MIN_EXPANSION_CACHE_ENTRIES = 64;
+    public static final int MAX_EXPANSION_CACHE_ENTRIES = 16384;
     public static final ForgeConfigSpec SPEC;
     public static final ForgeConfigSpec.IntValue LINKER_MAX_BINDING_DISTANCE;
     public static final ForgeConfigSpec.BooleanValue LINKER_ALLOW_CROSS_DIMENSION;
@@ -12,6 +15,7 @@ public final class AeAllPatternCommonConfig {
     public static final ForgeConfigSpec.IntValue AGGREGATE_RECIPE_LIMIT;
     public static final ForgeConfigSpec.IntValue TAG_EXPANSION_LIMIT;
     public static final ForgeConfigSpec.BooleanValue UNIVERSAL_PROVIDER_FALLBACK;
+    public static final ForgeConfigSpec.IntValue AGGREGATE_EXPANSION_CACHE_ENTRIES;
 
     static {
         ForgeConfigSpec.Builder builder = new ForgeConfigSpec.Builder();
@@ -44,6 +48,12 @@ public final class AeAllPatternCommonConfig {
                         "Children are only published when they can be written into the provider's own pattern list;",
                         "otherwise the provider keeps the single aggregate pattern and is listed by /aeallpattern status.")
                 .define("universalProviderFallback", true);
+        AGGREGATE_EXPANSION_CACHE_ENTRIES = builder
+                .comment("How many expanded aggregate patterns the server keeps in memory (least recently used are dropped).",
+                        "Raise it for bases with many aggregate patterns; an evicted aggregate is expanded again on its next use.",
+                        "Takes effect on the next world load / server start.")
+                .defineInRange("aggregateExpansionCacheEntries", DEFAULT_EXPANSION_CACHE_ENTRIES,
+                        MIN_EXPANSION_CACHE_ENTRIES, MAX_EXPANSION_CACHE_ENTRIES);
         builder.pop();
         SPEC = builder.build();
     }
@@ -54,6 +64,15 @@ public final class AeAllPatternCommonConfig {
     public static double maxBindingDistanceSquared() {
         double distance = LINKER_MAX_BINDING_DISTANCE.get();
         return distance == 0 ? Double.POSITIVE_INFINITY : distance * distance;
+    }
+
+    /** Configured expansion cache size, or the default while the config is not loaded (unit tests). */
+    public static int aggregateExpansionCacheEntries() {
+        try {
+            return AGGREGATE_EXPANSION_CACHE_ENTRIES.get();
+        } catch (IllegalStateException notLoaded) {
+            return AGGREGATE_EXPANSION_CACHE_ENTRIES.getDefault();
+        }
     }
 
     public static boolean isAggregateRecipeLimitValid(int value) {

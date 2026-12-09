@@ -8,6 +8,7 @@ import appeng.api.stacks.AEKey;
 import appeng.api.stacks.GenericStack;
 import appeng.blockentity.crafting.IMolecularAssemblerSupportedPattern;
 import io.github.langqi99.aeallpattern.AeAllPattern;
+import io.github.langqi99.aeallpattern.config.AeAllPatternCommonConfig;
 import io.github.langqi99.aeallpattern.recipe.RecipeIndexService;
 import io.github.langqi99.aeallpattern.registry.ModDataComponents;
 import io.github.langqi99.aeallpattern.registry.ModItems;
@@ -49,12 +50,11 @@ public final class AggregatePatternExpander {
      * Expanding one child costs an encode+decode round trip through encoded pattern NBT, so a
      * large aggregate would otherwise re-do thousands of those on every provider refresh, for
      * every provider. Expanded details are immutable and shareable, so cache them server-wide
-     * keyed by everything the result can depend on. The cap is generous so multi-thousand
-     * recipe aggregates (e.g. 18k patterns) survive the whole session without eviction: an
-     * evicted aggregate would re-expand everything on the next terminal open and stall the
-     * server again.
+     * keyed by everything the result can depend on. The cap counts aggregates, not children,
+     * and comes from {@code aggregateExpansionCacheEntries} (read when a server's cache is
+     * created): an evicted aggregate would re-expand everything on the next terminal open, so
+     * bases with many aggregates (e.g. Crazy Pattern Providers) need it large.
      */
-    private static final int CACHE_MAX_ENTRIES = 256;
     private static final Map<MinecraftServer, LinkedHashMap<CacheKey, List<IPatternDetails>>> EXPANSION_CACHE =
             new WeakHashMap<>();
 
@@ -178,14 +178,20 @@ public final class AggregatePatternExpander {
                 AggregatePatternLibrary.get(server).find(ref.libraryId())
                         .map(AggregatePatternLibrary.Entry::contentHash).orElse("missing"),
                 recipes.size(), options.flags(), selectionHash);
-        Map<CacheKey, List<IPatternDetails>> cache =
-                EXPANSION_CACHE.computeIfAbsent(server, ignored -> new LinkedHashMap<>(16, 0.75F, true) {
-                    @Override
-                    protected boolean removeEldestEntry(Map.Entry<CacheKey, List<IPatternDetails>> eldest) {
-                        return size() > CACHE_MAX_ENTRIES;
-                    }
-                });
+        Map<CacheKey, List<IPatternDetails>> cache = expansionCache(server);
         return new ExpansionContext(ref, serverLevel, recipes, options, selection, key, cache);
+    }
+
+    private static Map<CacheKey, List<IPatternDetails>> expansionCache(MinecraftServer server) {
+        return EXPANSION_CACHE.computeIfAbsent(server, ignored -> {
+            int maxEntries = AeAllPatternCommonConfig.aggregateExpansionCacheEntries();
+            return new LinkedHashMap<>(16, 0.75F, true) {
+                @Override
+                protected boolean removeEldestEntry(Map.Entry<CacheKey, List<IPatternDetails>> eldest) {
+                    return size() > maxEntries;
+                }
+            };
+        });
     }
 
     /** One child expansion shared by both the synchronous and the scheduled path. */
@@ -340,12 +346,7 @@ public final class AggregatePatternExpander {
             }
             if (job.cursor >= job.recipes.size()) {
                 List<IPatternDetails> frozen = List.copyOf(job.partial);
-                EXPANSION_CACHE.computeIfAbsent(server, ignored -> new LinkedHashMap<>(16, 0.75F, true) {
-                    @Override
-                    protected boolean removeEldestEntry(Map.Entry<CacheKey, List<IPatternDetails>> eldest) {
-                        return size() > CACHE_MAX_ENTRIES;
-                    }
-                }).put(job.key, frozen);
+                expansionCache(server).put(job.key, frozen);
                 iterator.remove();
                 AeAllPattern.LOGGER.info(
                         "Aggregate expansion completed: library={}, recipes={}, callbacks={}",

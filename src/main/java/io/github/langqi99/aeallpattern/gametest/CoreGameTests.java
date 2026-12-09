@@ -3178,6 +3178,46 @@ public final class CoreGameTests {
         return (T) helper.getBlockEntity(pos);
     }
 
+    /** One single-recipe aggregate per index; all share the child so expansion is a cache hit. */
+    private static ItemStack cacheTestAggregate(GameTestHelper helper, String family, int index) {
+        AggregateRecipe recipe = new AggregateRecipe(
+                "expansion-cache-test",
+                new ResourceLocation("aeallpattern", "expansion_cache_test"),
+                AggregatePatternKind.PROCESSING,
+                List.of(Objects.requireNonNull(GenericStack.fromItemStack(new ItemStack(Items.COBBLESTONE)))),
+                List.of(Objects.requireNonNull(GenericStack.fromItemStack(new ItemStack(Items.GRAVEL)))),
+                1);
+        net.minecraft.server.MinecraftServer server = helper.getLevel().getServer();
+        AggregatePatternRef ref = AggregatePatternLibrary.get(server).put(
+                server, new ResourceLocation("aeallpattern", family + "_" + index),
+                "block.aeallpattern.native_pattern_test_machine", List.of(recipe));
+        ItemStack aggregate = new ItemStack(ModItems.AGGREGATE_PATTERN.get());
+        ModDataComponents.setAggregatePattern(aggregate, ref);
+        return aggregate;
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 100)
+    public static void expansionCacheHoldsConfiguredEntries(GameTestHelper helper) {
+        List<ItemStack> aggregates = new ArrayList<>();
+        for (int index = 0; index < 300; index++) {
+            ItemStack aggregate = cacheTestAggregate(helper, "expansion_cache_test", index);
+            assertValueEqual(helper, AggregatePatternExpander.expand(aggregate, helper.getLevel()).size(), 1,
+                    "cache-test aggregate did not expand");
+            aggregates.add(aggregate);
+        }
+        // Outside synchronous mode a cache miss would schedule a new pending job (complete=false).
+        AggregatePatternExpander.setSynchronous(false);
+        AggregatePatternExpander.ScheduledExpansion first;
+        try {
+            first = AggregatePatternExpander.expandScheduledWithStatus(aggregates.get(0), helper.getLevel(), null);
+        } finally {
+            AggregatePatternExpander.setSynchronous(true);
+        }
+        helper.assertTrue(first.complete() && first.children().size() == 1,
+                "the first of 300 aggregates was evicted from the expansion cache");
+        helper.succeed();
+    }
+
     private static void assertValueEqual(
             GameTestHelper helper, Object actual, Object expected, String message) {
         helper.assertTrue(

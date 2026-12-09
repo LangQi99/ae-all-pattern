@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.langqi99.aeallpattern.aggregate.AggregatePatternData;
+import net.minecraftforge.common.ForgeConfigSpec;
 import org.junit.jupiter.api.Test;
 
 class AeAllPatternCommonConfigTest {
@@ -16,5 +17,18 @@ class AeAllPatternCommonConfigTest {
         assertTrue(AeAllPatternCommonConfig.isAggregateRecipeLimitValid(1_048_576));
         assertFalse(AeAllPatternCommonConfig.isAggregateRecipeLimitValid(1_048_577));
         assertFalse(AeAllPatternCommonConfig.isAggregateRecipeLimitValid(0));
+    }
+
+    @Test
+    void expansionCacheEntriesHasRequestedRangeAndDefault() {
+        assertEquals(1024, AeAllPatternCommonConfig.AGGREGATE_EXPANSION_CACHE_ENTRIES.getDefault());
+        // The config is not loaded in unit tests; callers fall back to the default.
+        assertEquals(1024, AeAllPatternCommonConfig.aggregateExpansionCacheEntries());
+        ForgeConfigSpec.ValueSpec spec = AeAllPatternCommonConfig.SPEC.getSpec()
+                .get("aggregatePattern.aggregateExpansionCacheEntries");
+        assertTrue(spec.test(64));
+        assertTrue(spec.test(16384));
+        assertFalse(spec.test(63));
+        assertFalse(spec.test(16385));
     }
 }

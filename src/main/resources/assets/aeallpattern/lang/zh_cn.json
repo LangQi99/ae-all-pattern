@@ -157,6 +157,7 @@
   "message.aeallpattern.generator.no_jei_recipes": "这个方块没有登记为 JEI 配方设备",
   "message.aeallpattern.generator.no_item_recipes": "JEI 中没有可编码为 AE 样板的配方",
   "message.aeallpattern.generator.created": "已生成%s聚合样板，包含 %s 个样板",
+  "message.aeallpattern.upload_busy": "正在进行的聚合样板上传过多，请等待其中一个完成",
   "message.aeallpattern.binding.anchor_selected": "已选择位于 %s, %s, %s 的链接器，可连续绑定",
   "message.aeallpattern.binding.created": "已绑定位于 %s, %s, %s 的机器；可继续绑定",
   "message.aeallpattern.binding.removed": "已解除绑定；链接器选择仍然保留",

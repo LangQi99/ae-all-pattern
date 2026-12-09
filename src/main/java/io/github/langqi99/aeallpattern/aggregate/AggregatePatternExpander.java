@@ -42,8 +42,6 @@ import net.minecraft.world.entity.player.Player;
 
 public final class AggregatePatternExpander {
     static final int MAX_SPLIT_ITEM_INPUTS = 4096;
-    private static final ResourceLocation CHEMICAL_KEY_TYPE =
-            new ResourceLocation("appmek", "chemical");
     static final TagKey<Item> PROCESSING_CATALYSTS = TagKey.create(
             Registries.ITEM, new ResourceLocation("aeallpattern", "processing_catalysts"));
 
@@ -590,7 +588,7 @@ public final class AggregatePatternExpander {
         return slot.resolve(level).stream().allMatch(stack -> {
             AEKey key = stack.what();
             return options.removeInputFluids() && key instanceof AEFluidKey
-                    || options.removeInputChemicals() && isChemical(key)
+                    || options.removeInputChemicals() && isOtherGeneric(key)
                     || options.removeProcessingCatalysts()
                             && key instanceof AEItemKey itemKey
                             && itemKey.toStack().is(PROCESSING_CATALYSTS);
@@ -599,11 +597,11 @@ public final class AggregatePatternExpander {
 
     private static boolean removeOutput(AEKey key, AggregatePatternOptions options) {
         return options.removeOutputFluids() && key instanceof AEFluidKey
-                || options.removeOutputChemicals() && isChemical(key);
+                || options.removeOutputChemicals() && isOtherGeneric(key);
     }
 
-    private static boolean isChemical(AEKey key) {
-        return key.getType().getId().equals(CHEMICAL_KEY_TYPE);
+    private static boolean isOtherGeneric(AEKey key) {
+        return KeyCategory.of(key) == KeyCategory.OTHER_GENERIC;
     }
 
     /** Expands every item count n into exactly n independent unit inputs. */

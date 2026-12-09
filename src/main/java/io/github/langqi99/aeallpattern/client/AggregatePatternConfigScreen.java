@@ -34,6 +34,21 @@ public final class AggregatePatternConfigScreen extends AbstractContainerScreen<
                     AggregatePatternConfigMenu.TOGGLE_LINKER_SMART_BATCHING);
             addOperation(12, 56, "auto_return", () -> menu.getOperationOptions().autoReturn(),
                     AggregatePatternConfigMenu.TOGGLE_LINKER_AUTO_RETURN);
+            // Both share the free half-row next to auto-return (178..342).
+            addRenderableWidget(new AggregateConfigStepButton(
+                    leftPos + 178, topPos + 56, 80,
+                    () -> Component.translatable("gui.aeallpattern.linker_config.batch_limit",
+                            menu.getDispatchSettings().batchLimit()),
+                    Component.translatable("gui.aeallpattern.linker_config.batch_limit.tooltip"),
+                    () -> toggle(AggregatePatternConfigMenu.INCREASE_LINKER_BATCH_LIMIT),
+                    () -> toggle(AggregatePatternConfigMenu.DECREASE_LINKER_BATCH_LIMIT)));
+            addRenderableWidget(new AggregateConfigStepButton(
+                    leftPos + 262, topPos + 56, 80,
+                    () -> Component.translatable("gui.aeallpattern.linker_config.dispatch_interval",
+                            menu.getDispatchSettings().dispatchInterval()),
+                    Component.translatable("gui.aeallpattern.linker_config.dispatch_interval.tooltip"),
+                    () -> toggle(AggregatePatternConfigMenu.INCREASE_LINKER_DISPATCH_INTERVAL),
+                    () -> toggle(AggregatePatternConfigMenu.DECREASE_LINKER_DISPATCH_INTERVAL)));
         }
         addOption(12, 38, 164,
                 "gui.aeallpattern.aggregate_config.split_same_items",

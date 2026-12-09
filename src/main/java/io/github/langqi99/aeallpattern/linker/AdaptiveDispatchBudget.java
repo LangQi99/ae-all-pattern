@@ -25,25 +25,39 @@ public final class AdaptiveDispatchBudget {
 
     /** Crafts of this recipe the machine may take this round; 1 when smart batching is off. */
     public int limit(String patternKey, boolean enabled) {
+        return limit(patternKey, enabled, MAX);
+    }
+
+    /** As {@link #limit(String, boolean)}, never above the linker's configured {@code cap}. */
+    public int limit(String patternKey, boolean enabled, int cap) {
         if (!enabled) {
             return 1;
         }
-        return limits.getOrDefault(patternKey, 1);
+        return Math.min(limits.getOrDefault(patternKey, 1), clampCap(cap));
     }
 
     /** Ramps this recipe up when it used its whole limit, halves it when the machine refused. */
     public void completed(String patternKey, int accepted, boolean blocked, boolean enabled) {
+        completed(patternKey, accepted, blocked, enabled, MAX);
+    }
+
+    /** As {@link #completed(String, int, boolean, boolean)}, ramping no higher than {@code cap}. */
+    public void completed(String patternKey, int accepted, boolean blocked, boolean enabled, int cap) {
         if (!enabled) {
             limits.remove(patternKey);
             return;
         }
-        int limit = limits.getOrDefault(patternKey, 1);
+        int limit = limit(patternKey, true, cap);
         if (blocked) {
             limit = Math.max(1, limit / 2);
         } else if (accepted >= limit) {
-            limit = Math.min(MAX, limit * 2);
+            limit = Math.min(clampCap(cap), limit * 2);
         }
         limits.put(patternKey, limit);
+    }
+
+    private static int clampCap(int cap) {
+        return Math.max(1, Math.min(MAX, cap));
     }
 
     int trackedPatterns() {

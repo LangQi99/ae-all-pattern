@@ -99,7 +99,9 @@ public final class IncomingBuffer {
         boolean changed = flushRecoveredOutputs(linker);
         if (linker.getOperationOptions().autoReturn()) changed |= drainBoundMachineOutput(linkerLevel, linker);
         changed |= releaseFinishedCrafts(linkerLevel);
-        if (queue.isEmpty()) {
+        var settings = linker.getDispatchSettings();
+        // Only handing crafts to machines is paced; returns and releases above run every tick.
+        if (queue.isEmpty() || !settings.dispatchesOn(linkerLevel.getGameTime())) {
             return changed;
         }
 
@@ -112,7 +114,7 @@ public final class IncomingBuffer {
         for (int index = 0; index < queue.size() && attempts < AdaptiveDispatchBudget.MAX; index++) {
             BufferedInput buffered = queue.get(index);
             AdaptiveDispatchBudget budget = dispatchBudgets.computeIfAbsent(buffered.bindingId, ignored -> new AdaptiveDispatchBudget());
-            int limit = budget.limit(buffered.patternKey, options.smartBatching());
+            int limit = budget.limit(buffered.patternKey, options.smartBatching(), settings.batchLimit());
             RampKey rampKey = new RampKey(buffered.bindingId, buffered.patternKey);
             if (blocked.contains(buffered.bindingId)
                     || accepted.getOrDefault(rampKey, 0) >= limit) continue;
@@ -165,7 +167,8 @@ public final class IncomingBuffer {
         java.util.Set<RampKey> attempted = new java.util.HashSet<>(accepted.keySet());
         attempted.addAll(blockedRamps);
         for (RampKey key : attempted) dispatchBudgets.get(key.bindingId()).completed(key.patternKey(),
-                accepted.getOrDefault(key, 0), blockedRamps.contains(key), options.smartBatching());
+                accepted.getOrDefault(key, 0), blockedRamps.contains(key), options.smartBatching(),
+                settings.batchLimit());
         return changed;
     }
 

@@ -90,7 +90,31 @@ public final class LinkerOperationGameTests {
         var legacy = (PatternLinkerBlockEntity) BlockEntity.loadStatic(f.linker.getBlockPos(),
                 f.linker.getBlockState(), saved);
         helper.assertTrue(legacy.getOperationOptions().equals(LinkerOperationOptions.DEFAULT), "legacy defaults incorrect");
-        helper.assertFalse(menu.clickMenuButton(player, 103), "unknown button accepted");
+        helper.assertTrue(legacy.getDispatchSettings().equals(LinkerDispatchSettings.DEFAULT),
+                "linker without dispatch tags must keep today's speed");
+
+        // Max/tick 64 -> 32 -> 16, interval 1 -> 2 -> 5; both clamp at their ends.
+        for (int id : new int[]{AggregatePatternConfigMenu.DECREASE_LINKER_BATCH_LIMIT,
+                AggregatePatternConfigMenu.DECREASE_LINKER_BATCH_LIMIT,
+                AggregatePatternConfigMenu.INCREASE_LINKER_BATCH_LIMIT,
+                AggregatePatternConfigMenu.DECREASE_LINKER_BATCH_LIMIT,
+                AggregatePatternConfigMenu.INCREASE_LINKER_DISPATCH_INTERVAL,
+                AggregatePatternConfigMenu.INCREASE_LINKER_DISPATCH_INTERVAL,
+                AggregatePatternConfigMenu.DECREASE_LINKER_DISPATCH_INTERVAL,
+                AggregatePatternConfigMenu.INCREASE_LINKER_DISPATCH_INTERVAL}) {
+            helper.assertTrue(menu.clickMenuButton(player, id), "dispatch setting button rejected");
+        }
+        var dispatch = new LinkerDispatchSettings(16, 5);
+        helper.assertTrue(f.linker.getDispatchSettings().equals(dispatch),
+                "dispatch buttons stepped wrong: " + f.linker.getDispatchSettings());
+        menu.setData(2, dispatch.pack());
+        helper.assertTrue(menu.getDispatchSettings().equals(dispatch), "dispatch settings did not sync");
+        var reloaded = (PatternLinkerBlockEntity) BlockEntity.loadStatic(f.linker.getBlockPos(),
+                f.linker.getBlockState(), f.linker.saveWithFullMetadata());
+        helper.assertTrue(reloaded.getDispatchSettings().equals(dispatch), "dispatch settings lost on load");
+        helper.assertTrue(reloaded.getOperationOptions().equals(expected),
+                "dispatch settings disturbed the operation flags");
+        helper.assertFalse(menu.clickMenuButton(player, 107), "unknown button accepted");
         var stranger = helper.makeMockPlayer();
         stranger.setPos(f.linker.getBlockPos().getCenter());
         helper.assertFalse(menu.clickMenuButton(stranger, 100), "non-owner changed settings");

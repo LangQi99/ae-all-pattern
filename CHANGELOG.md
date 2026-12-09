@@ -10,6 +10,7 @@
 - Performance: recipe stable keys and reflective lookups are cached.
 - Add a German translation and guide book, German remove-chemicals labels that fit the toggle width, and scrolling of the aggregate selection grid by rows.
 - Mekanism: the Linker now binds the Combiner, the Precision Sawmill and their factories, and accepts Mekanism Extras (absolute/supreme/cosmic/infinite) factories for every supported operation. Combiner inputs go in as one transaction.
+- Linker: smart batching keeps its ramp per recipe, so machines fed alternating recipes no longer stay at 1-2 crafts per tick. Each linker has two new settings in its GUI: "Max/tick" caps smart batching (1-64, default 64) and "Interval" sets how often buffered crafts are handed to machines (1-40 ticks, default 1).
 - Release verification now checks the manifest's Mixin configs; add Project Infinity acceptance tests and a pack-version CI profile.
 
 ## 0.2.8-beta.1 - 2026-10-28

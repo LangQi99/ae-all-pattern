@@ -151,4 +151,31 @@ class UniversalAggregatePublicationTest {
         assertEquals(List.of(first, second), result);
         assertEquals(List.of(first, second), host.patterns);
     }
+
+    /** Custom host list that cannot even be iterated. */
+    static final class BrokenListHost {
+        private final List<IPatternDetails> patterns;
+
+        BrokenListHost(IPatternDetails marker) {
+            this.patterns = new ArrayList<>(List.of(marker)) {
+                @Override
+                public java.util.Iterator<IPatternDetails> iterator() {
+                    throw new IllegalStateException("custom host list is not iterable");
+                }
+            };
+        }
+    }
+
+    @Test
+    void publishReturnsPublishedWhenAugmentThrows() {
+        var marker = marker(pattern("delegate"));
+        var host = new BrokenListHost(marker);
+        List<IPatternDetails> published = new ArrayList<>(List.of(pattern("before"), marker));
+
+        var result = UniversalAggregatePublication.publish(host, published,
+                ignored -> List.of(pattern("child")));
+
+        assertSame(published, result, "an unexpected host list must leave the publication untouched");
+        assertEquals(java.util.Set.of(BrokenListHost.class.getName()), CompatReport.snapshot().unsupportedHosts());
+    }
 }

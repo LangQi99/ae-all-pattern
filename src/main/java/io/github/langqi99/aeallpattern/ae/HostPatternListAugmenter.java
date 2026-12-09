@@ -66,15 +66,32 @@ public final class HostPatternListAugmenter {
         List<Object> list = (List<Object>) located.list();
         List<Object> updated = rewrite(list, marker, children, complete);
         if (!updated.equals(list)) {
+            List<Object> original = new ArrayList<>(list);
             try {
                 list.clear();
                 list.addAll(updated);
-            } catch (UnsupportedOperationException immutable) {
+            } catch (RuntimeException rejected) {
+                // Immutable, typed or custom list: put the host's own patterns back and fail closed.
+                restore(list, original);
                 return false;
             }
         }
         fillPatternInputs(located.owner(), children);
         return true;
+    }
+
+    private static void restore(List<Object> list, List<Object> original) {
+        try {
+            if (list.size() == original.size() && list.equals(original)) {
+                return;
+            }
+            list.clear();
+            for (Object element : original) {
+                list.add(element);
+            }
+        } catch (RuntimeException ignored) {
+            // Nothing more can be done for a list that rejects its own former contents.
+        }
     }
 
     /** Number of uncached field searches so far (tests verify the per-class cache with it). */

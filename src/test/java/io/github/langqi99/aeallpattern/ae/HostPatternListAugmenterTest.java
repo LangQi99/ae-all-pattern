@@ -145,4 +145,29 @@ class HostPatternListAugmenterTest {
         assertEquals(List.of(child), host.published);
         assertEquals(List.of(marker), host.shadowCopy, "augmenter changed a list the host does not publish");
     }
+
+    /** Typed host list that rejects bulk insertion only after {@code clear()} has succeeded. */
+    static final class RejectingAddAllList extends ArrayList<IPatternDetails> {
+        @Override
+        public boolean addAll(java.util.Collection<? extends IPatternDetails> values) {
+            throw new ClassCastException("typed list rejects foreign pattern");
+        }
+    }
+
+    static final class RejectingHost {
+        private final List<IPatternDetails> patterns = new RejectingAddAllList();
+    }
+
+    @Test
+    void augmenterRestoresListWhenAddAllThrows() {
+        var host = new RejectingHost();
+        var before = pattern("before");
+        var marker = marker(pattern("delegate"));
+        host.patterns.add(before);
+        host.patterns.add(marker);
+
+        assertFalse(HostPatternListAugmenter.augment(host, marker, List.of(pattern("child"))));
+
+        assertEquals(List.of(before, marker), host.patterns, "failed rewrite left the host list damaged");
+    }
 }

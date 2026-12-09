@@ -38,6 +38,7 @@ public final class UniversalAggregatePublication {
     private static final Logger LOGGER = LoggerFactory.getLogger("aeallpattern/fallback");
     private static final ThreadLocal<IGridNode> CURRENT_NODE = new ThreadLocal<>();
     private static final Set<String> LOGGED_HOSTS = Collections.synchronizedSet(new java.util.HashSet<>());
+    private static final Set<String> WARNED_HOSTS = Collections.synchronizedSet(new java.util.HashSet<>());
     /** Ticks a completion refresh waits for a still-booting node before giving up. */
     private static final int MAX_DEFERRED_TICKS = 200;
     /** Nodes whose completion refresh waits for the grid to finish booting; value = ticks waited. */
@@ -76,10 +77,19 @@ public final class UniversalAggregatePublication {
     public static List<IPatternDetails> publishForCurrentNode(ICraftingProvider provider,
             List<IPatternDetails> published) {
         IGridNode node = CURRENT_NODE.get();
-        if (node == null || published == null || !hasMarker(published) || !enabled()) {
+        if (node == null || published == null || !hasMarker(published)) {
             return published;
         }
-        return publish(provider, published, node.getLevel(), () -> requestRefresh(node));
+        try {
+            if (!enabled()) {
+                return published;
+            }
+            return publish(provider, published, node.getLevel(), () -> requestRefresh(node));
+        } catch (RuntimeException error) {
+            // Never let an unknown host break AE2's addProvider: keep its original publication.
+            warnOnce(provider, error);
+            return published;
+        }
     }
 
     /**
@@ -111,6 +121,18 @@ public final class UniversalAggregatePublication {
         if (published == null || !hasMarker(published)) {
             return published;
         }
+        try {
+            return expandMarkers(provider, published, expander);
+        } catch (RuntimeException error) {
+            // Unexpected host list (custom, typed, broken): fail closed with the original list.
+            warnOnce(provider, error);
+            CompatReport.markUnsupportedHost(provider.getClass().getName());
+            return published;
+        }
+    }
+
+    private static List<IPatternDetails> expandMarkers(Object provider, List<IPatternDetails> published,
+            Function<AggregatePatternMarkerDetails, Expansion> expander) {
         // Snapshot first: the published list may be the host field the augmenter rewrites.
         List<IPatternDetails> snapshot = new ArrayList<>(published);
         Set<IPatternDetails> result = new LinkedHashSet<>(snapshot.size());
@@ -217,6 +239,13 @@ public final class UniversalAggregatePublication {
             return AeAllPatternCommonConfig.UNIVERSAL_PROVIDER_FALLBACK.get();
         } catch (IllegalStateException notLoaded) {
             return AeAllPatternCommonConfig.UNIVERSAL_PROVIDER_FALLBACK.getDefault();
+        }
+    }
+
+    private static void warnOnce(Object provider, RuntimeException error) {
+        String host = provider == null ? "null" : provider.getClass().getName();
+        if (WARNED_HOSTS.add(host)) {
+            LOGGER.warn("universal fallback skipped for {}: unexpected pattern list", host, error);
         }
     }
 

@@ -1,0 +1,76 @@
+package io.github.langqi99.aeallpattern.compat;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import appeng.api.inventories.InternalInventory;
+import java.util.List;
+import org.junit.jupiter.api.Test;
+
+class SuperMatrixPatternSourcesTest {
+    private static final InternalInventory A = InternalInventory.empty();
+    private static final InternalInventory B = InternalInventory.empty();
+
+    /** EAEP 1.6.1-f1 and 1.6.3 shape. */
+    public static class NewShape {
+        public InternalInventory[] getPatternInventories() {
+            return new InternalInventory[] {A, null, B};
+        }
+    }
+
+    public static class OldSource {
+        public InternalInventory inventory() {
+            return A;
+        }
+    }
+
+    /** Pre-1.6 shape. */
+    public static class OldShape {
+        public List<OldSource> getPatternInventorySources() {
+            return List.of(new OldSource());
+        }
+    }
+
+    public static class BothShapes extends NewShape {
+        public List<OldSource> getPatternInventorySources() {
+            throw new AssertionError("old API must not be consulted when the new one exists");
+        }
+    }
+
+    public static class NoShape {
+    }
+
+    @Test
+    void usesGetPatternInventoriesAndSkipsNulls() throws Exception {
+        List<InternalInventory> inventories = SuperMatrixPatternSources.inventories(new NewShape());
+        assertEquals(2, inventories.size());
+        assertSame(A, inventories.get(0));
+        assertSame(B, inventories.get(1));
+    }
+
+    @Test
+    void prefersNewApiOverOld() throws Exception {
+        assertEquals(2, SuperMatrixPatternSources.inventories(new BothShapes()).size());
+    }
+
+    @Test
+    void fallsBackToOldSources() throws Exception {
+        List<InternalInventory> inventories = SuperMatrixPatternSources.inventories(new OldShape());
+        assertEquals(1, inventories.size());
+        assertSame(A, inventories.get(0));
+    }
+
+    @Test
+    void failsLoudlyWhenNeitherApiExists() {
+        assertThrows(ReflectiveOperationException.class, () -> SuperMatrixPatternSources.inventories(new NoShape()));
+    }
+
+    @Test
+    void warnsOncePerClass() {
+        assertTrue(SuperMatrixPatternSources.firstFailure(NoShape.class));
+        assertTrue(!SuperMatrixPatternSources.firstFailure(NoShape.class));
+        assertTrue(SuperMatrixPatternSources.firstFailure(OldShape.class));
+    }
+}

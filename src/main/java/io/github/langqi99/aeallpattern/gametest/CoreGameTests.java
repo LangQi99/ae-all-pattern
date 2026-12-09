@@ -142,6 +142,8 @@ public final class CoreGameTests {
                 Map.entry("ae2cs", List.of(
                         "io.github.lounode.ae2cs.common.me.logic.IntegratedInterfaceLogic",
                         "io.github.lounode.ae2cs.common.me.logic.MirrorPatternProviderLogic")),
+                Map.entry("megacells", List.of(
+                        "gripe._90.megacells.block.MEGAPatternProviderBlock")),
                 Map.entry("neoecoae", List.of(
                         "cn.dancingsnow.neoecoae.blocks.entity.crafting.ECOCraftingPatternBusBlockEntity")),
                 Map.entry("expatternprovider", List.of(

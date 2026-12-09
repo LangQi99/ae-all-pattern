@@ -61,6 +61,9 @@ public final class AeAllPatternMixinPlugin implements IMixinConfigPlugin {
         if (mixin.endsWith("OverloadedProviderPatternCatalogMixin")) {
             return "ae2lt";
         }
+        if (mixin.endsWith("MegaPatternProviderBlockMixin")) {
+            return "megacells";
+        }
         if (mixin.endsWith("AdvancedAlloyFurnaceAeManagerMixin")) {
             return "useless_mod";
         }

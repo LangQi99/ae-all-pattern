@@ -23,7 +23,8 @@
     "AdvPatternProviderLogicMixin",
     "AdvPatternEncoderMenuMixin",
     "StablePatternProviderLogicMixin",
-    "OverloadedProviderPatternCatalogMixin"
+    "OverloadedProviderPatternCatalogMixin",
+    "MegaPatternProviderBlockMixin"
   ],
   "injectors": {
     "defaultRequire": 0

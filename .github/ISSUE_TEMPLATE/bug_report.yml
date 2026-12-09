@@ -1,0 +1,58 @@
+name: Bug report
+description: Something does not work as expected
+labels: [bug]
+body:
+  - type: dropdown
+    id: mc-version
+    attributes:
+      label: Minecraft version
+      options:
+        - 1.21.1 (NeoForge)
+        - 1.20.1 (Forge)
+    validations:
+      required: true
+  - type: input
+    id: mod-version
+    attributes:
+      label: AE All Pattern version
+      placeholder: e.g. 0.2.9-beta.1
+    validations:
+      required: true
+  - type: input
+    id: ae2-version
+    attributes:
+      label: AE2 version
+    validations:
+      required: true
+  - type: textarea
+    id: mods
+    attributes:
+      label: Other relevant mods
+      description: Mods involved in the problem (Mekanism, JEI, ExtendedAE, ...) or a full mod list.
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. ...
+        2. ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behavior
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs / crash report
+      description: Paste `logs/latest.log` or the crash report, or link a paste site.
+      render: shell

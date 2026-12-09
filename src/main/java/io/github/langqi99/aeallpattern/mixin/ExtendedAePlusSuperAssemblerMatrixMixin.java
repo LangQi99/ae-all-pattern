@@ -34,7 +34,8 @@ public abstract class ExtendedAePlusSuperAssemblerMatrixMixin {
             }
             Level level = core instanceof BlockEntity entity ? entity.getLevel() : null;
             List<InternalInventory> inventories = SuperMatrixPatternSources.inventories(this);
-            List<IPatternDetails> patterns = new java.util.ArrayList<>(callback.getReturnValue());
+            List<IPatternDetails> patterns = SuperMatrixPatternSources.withoutMarkers(
+                    callback.getReturnValue(), SuperMatrixPatternSources::isAggregateMarker);
             for (InternalInventory inventory : inventories) {
                 AggregateProviderExpansion.expandSlots(inventory, level, aeallpattern$refresh, pattern -> {
                     if (pattern instanceof IMolecularAssemblerSupportedPattern) {

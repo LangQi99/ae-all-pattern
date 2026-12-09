@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
+import appeng.api.crafting.IPatternDetails;
 import appeng.api.inventories.InternalInventory;
 import java.util.List;
 import org.junit.jupiter.api.Test;
@@ -70,6 +71,24 @@ class SuperMatrixPatternSourcesTest {
     @Test
     void nullInventoriesYieldEmptyResultWithoutLegacyLookup() throws Exception {
         assertEquals(List.of(), SuperMatrixPatternSources.inventories(new NullInventories()));
+    }
+
+    @Test
+    void withoutMarkersDropsOnlyMarkedPatternsInOrder() {
+        IPatternDetails marker = (IPatternDetails) java.lang.reflect.Proxy.newProxyInstance(
+                IPatternDetails.class.getClassLoader(), new Class<?>[] {IPatternDetails.class},
+                (proxy, method, args) -> null);
+        IPatternDetails first = (IPatternDetails) java.lang.reflect.Proxy.newProxyInstance(
+                IPatternDetails.class.getClassLoader(), new Class<?>[] {IPatternDetails.class},
+                (proxy, method, args) -> null);
+        IPatternDetails second = (IPatternDetails) java.lang.reflect.Proxy.newProxyInstance(
+                IPatternDetails.class.getClassLoader(), new Class<?>[] {IPatternDetails.class},
+                (proxy, method, args) -> null);
+        List<IPatternDetails> result = SuperMatrixPatternSources.withoutMarkers(
+                List.of(first, marker, second), pattern -> pattern == marker);
+        assertEquals(2, result.size());
+        assertSame(first, result.get(0));
+        assertSame(second, result.get(1));
     }
 
     @Test

@@ -500,6 +500,16 @@ def verifyReleaseJar = tasks.register('verifyReleaseJar') {
                     throw new GradleException("Release JAR is missing ${required}")
                 }
             }
+            def manifestEntry = zip.getEntry('META-INF/MANIFEST.MF')
+            def manifestMixins = manifestEntry == null ? null : new java.util.jar.Manifest(
+                    zip.getInputStream(manifestEntry)).mainAttributes.getValue('MixinConfigs')
+            def listedConfigs = (manifestMixins ?: '').split(',').collect { it.trim() } as Set
+            if (!listedConfigs.containsAll(['aeallpattern.mixins.json', 'aeallpattern.compat.mixins.json'])) {
+                throw new GradleException('Release manifest MixinConfigs must list the main and compat Mixin configs')
+            }
+            if (listedConfigs.contains('aeallpattern.gametest.mixins.json')) {
+                throw new GradleException('Release manifest MixinConfigs must not list the GameTest probe config')
+            }
             def nestedMetadata = zip.getEntry('META-INF/jarjar/metadata.json')
             if (nestedMetadata == null) {
                 throw new GradleException('Release JAR must bundle the MixinExtras runtime')

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.2.9-beta.1 - 2026-12-09
+
 - Restore Aggregate Pattern recipes in ME Packaging Providers after a restart or chunk reload, and update loaded providers when a catalog is replaced.
 - World-entry rescans now use the same workstation mapping as a first scan, and keep the saved catalog when the recipe viewer cannot find or read the machine's recipes.
 - Addon support: aggregate patterns now publish through a universal fallback for unknown pattern providers, are accepted by MEGA pattern providers, and work with ExtendedAE Plus 1.6.3 super assembler matrices (no duplicate marker next to the children). Addon mixins are optional, never hard dependencies, and compatibility failures are logged once at WARN and listed in the status output. Every non-item, non-fluid AE key type is treated like chemicals in aggregate filters.

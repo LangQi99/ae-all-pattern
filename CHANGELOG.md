@@ -9,6 +9,7 @@
 - Robustness: recipe-viewer scans no longer read game state off-thread, an EMI scan that fails to finish no longer crashes the client tick, a second click during an EMI scan no longer starts a JEI scan, aggregate uploads are limited per player and leftover pages cannot pin an upload slot, pending expansions and per-server state are cleared on server stop, and the expansion cache size is configurable.
 - Performance: recipe stable keys and reflective lookups are cached.
 - Add a German translation and guide book, German remove-chemicals labels that fit the toggle width, and scrolling of the aggregate selection grid by rows.
+- Mekanism: the Linker now binds the Combiner, the Precision Sawmill and their factories, and accepts Mekanism Extras (absolute/supreme/cosmic/infinite) factories for every supported operation. Combiner inputs go in as one transaction.
 - Release verification now checks the manifest's Mixin configs; add Project Infinity acceptance tests and a pack-version CI profile.
 
 ## 0.2.8-beta.1 - 2026-10-28

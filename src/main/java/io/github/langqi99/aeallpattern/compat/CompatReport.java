@@ -26,6 +26,7 @@ public final class CompatReport {
     private static final Set<String> APPLIED = ConcurrentHashMap.newKeySet();
     private static final Map<String, String> FAILED = new ConcurrentHashMap<>();
     private static final Set<String> UNSUPPORTED_HOSTS = ConcurrentHashMap.newKeySet();
+    private static final Set<String> DEGRADED = ConcurrentHashMap.newKeySet();
 
     private CompatReport() {}
 
@@ -56,6 +57,14 @@ public final class CompatReport {
         UNSUPPORTED_HOSTS.add(hostClassName);
     }
 
+    /**
+     * A compat layer applied but failed at runtime (an addon field or method changed). Recorded by
+     * {@link CompatLog#warnOnce}; entries look like {@code "<host class>: <what>"}.
+     */
+    public static void markDegraded(String description) {
+        DEGRADED.add(description);
+    }
+
     /** Logs every missing layer once; called when the server has started. */
     public static void logMissing() {
         for (String line : snapshot().missing()) {
@@ -69,6 +78,7 @@ public final class CompatReport {
         APPLIED.clear();
         FAILED.clear();
         UNSUPPORTED_HOSTS.clear();
+        DEGRADED.clear();
     }
 
     public static Snapshot snapshot() {
@@ -92,7 +102,8 @@ public final class CompatReport {
                 Collections.unmodifiableList(applied),
                 Collections.unmodifiableList(missing),
                 Collections.unmodifiableList(notLoaded),
-                Collections.unmodifiableSet(new TreeSet<>(UNSUPPORTED_HOSTS)));
+                Collections.unmodifiableSet(new TreeSet<>(UNSUPPORTED_HOSTS)),
+                Collections.unmodifiableSet(new TreeSet<>(DEGRADED)));
     }
 
     private static String describe(String mixinClassName) {
@@ -104,7 +115,8 @@ public final class CompatReport {
      * @param applied mixin class names that are active
      * @param missing {@code "<modId>: <mixin>"} for expected mixins that failed or whose target loaded without applying
      * @param notLoaded {@code "<modId>: <mixin>"} for expected mixins whose target class has not been loaded yet
+     * @param degraded sorted {@code "<host class>: <what>"} for layers that applied but failed at runtime
      */
     public record Snapshot(List<String> applied, List<String> missing, List<String> notLoaded,
-            Set<String> unsupportedHosts) {}
+            Set<String> unsupportedHosts, Set<String> degraded) {}
 }

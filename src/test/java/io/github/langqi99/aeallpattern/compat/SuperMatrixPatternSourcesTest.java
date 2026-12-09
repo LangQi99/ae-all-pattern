@@ -3,7 +3,6 @@ package io.github.langqi99.aeallpattern.compat;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import appeng.api.inventories.InternalInventory;
 import java.util.List;
@@ -65,12 +64,5 @@ class SuperMatrixPatternSourcesTest {
     @Test
     void failsLoudlyWhenNeitherApiExists() {
         assertThrows(ReflectiveOperationException.class, () -> SuperMatrixPatternSources.inventories(new NoShape()));
-    }
-
-    @Test
-    void warnsOncePerClass() {
-        assertTrue(SuperMatrixPatternSources.firstFailure(NoShape.class));
-        assertTrue(!SuperMatrixPatternSources.firstFailure(NoShape.class));
-        assertTrue(SuperMatrixPatternSources.firstFailure(OldShape.class));
     }
 }

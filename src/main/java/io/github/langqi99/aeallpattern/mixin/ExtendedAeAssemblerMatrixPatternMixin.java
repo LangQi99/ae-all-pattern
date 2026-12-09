@@ -4,9 +4,9 @@ package io.github.langqi99.aeallpattern.mixin;
 import appeng.api.crafting.IPatternDetails;
 import appeng.api.inventories.InternalInventory;
 import appeng.blockentity.crafting.IMolecularAssemblerSupportedPattern;
-import io.github.langqi99.aeallpattern.AeAllPattern;
 import io.github.langqi99.aeallpattern.aggregate.AggregatePatternMarkerDetails;
 import io.github.langqi99.aeallpattern.aggregate.AggregateProviderExpansion;
+import io.github.langqi99.aeallpattern.compat.CompatLog;
 import io.github.langqi99.aeallpattern.util.Reflect;
 import java.util.List;
 import net.minecraft.world.level.Level;
@@ -48,7 +48,7 @@ public abstract class ExtendedAeAssemblerMatrixPatternMixin {
                 }
             });
         } catch (RuntimeException error) {
-            AeAllPattern.LOGGER.debug("Could not expand assembler-matrix aggregate patterns", error);
+            CompatLog.warnOnce(getClass(), "Could not expand assembler-matrix aggregate patterns", error);
         }
     }
 
@@ -58,7 +58,7 @@ public abstract class ExtendedAeAssemblerMatrixPatternMixin {
         try {
             Reflect.invoke(this, "updatePatterns");
         } catch (ReflectiveOperationException | RuntimeException error) {
-            AeAllPattern.LOGGER.debug("Could not refresh assembler-matrix patterns", error);
+            CompatLog.warnOnce(getClass(), "Could not refresh assembler-matrix patterns", error);
         } finally {
             aeallpattern$rerunning = false;
         }

@@ -4,8 +4,8 @@ package io.github.langqi99.aeallpattern.mixin;
 import appeng.api.crafting.IPatternDetails;
 import appeng.api.inventories.InternalInventory;
 import appeng.blockentity.crafting.IMolecularAssemblerSupportedPattern;
-import io.github.langqi99.aeallpattern.AeAllPattern;
 import io.github.langqi99.aeallpattern.aggregate.AggregateProviderExpansion;
+import io.github.langqi99.aeallpattern.compat.CompatLog;
 import io.github.langqi99.aeallpattern.compat.SuperMatrixPatternSources;
 import io.github.langqi99.aeallpattern.util.Reflect;
 import java.util.List;
@@ -44,10 +44,8 @@ public abstract class ExtendedAePlusSuperAssemblerMatrixMixin {
             }
             callback.setReturnValue(List.copyOf(patterns));
         } catch (ReflectiveOperationException | RuntimeException error) {
-            if (SuperMatrixPatternSources.firstFailure(getClass())) {
-                AeAllPattern.LOGGER.warn("Could not expand super assembler-matrix aggregate patterns; "
-                        + "aggregate patterns will not appear in this ExtendedAE Plus version", error);
-            }
+            CompatLog.warnOnce(getClass(), "Could not expand super assembler-matrix aggregate patterns; "
+                    + "aggregate patterns will not appear in this ExtendedAE Plus version", error);
         }
     }
 
@@ -56,7 +54,7 @@ public abstract class ExtendedAePlusSuperAssemblerMatrixMixin {
         try {
             Reflect.invoke(this, "refreshCraftingProvider");
         } catch (ReflectiveOperationException | RuntimeException error) {
-            AeAllPattern.LOGGER.debug("Could not refresh super assembler matrix", error);
+            CompatLog.warnOnce(getClass(), "Could not refresh super assembler matrix", error);
         }
     }
 }

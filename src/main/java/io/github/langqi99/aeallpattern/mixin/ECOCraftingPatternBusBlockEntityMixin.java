@@ -7,6 +7,7 @@ import appeng.util.inv.AppEngInternalInventory;
 import io.github.langqi99.aeallpattern.AeAllPattern;
 import io.github.langqi99.aeallpattern.aggregate.AggregatePatternExpander;
 import io.github.langqi99.aeallpattern.aggregate.AggregateProviderRefreshService;
+import io.github.langqi99.aeallpattern.compat.CompatLog;
 import io.github.langqi99.aeallpattern.registry.ModDataComponents;
 import java.util.List;
 import net.minecraft.world.item.ItemStack;
@@ -71,7 +72,7 @@ public abstract class ECOCraftingPatternBusBlockEntityMixin {
             method.setAccessible(true);
             method.invoke(this);
         } catch (ReflectiveOperationException | RuntimeException error) {
-            AeAllPattern.LOGGER.debug("Could not re-run ECO pattern bus updatePatternDetails", error);
+            CompatLog.warnOnce(getClass(), "Could not re-run ECO pattern bus updatePatternDetails", error);
         }
     }
 }

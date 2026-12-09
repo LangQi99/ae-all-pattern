@@ -4,8 +4,6 @@ import appeng.api.inventories.InternalInventory;
 import io.github.langqi99.aeallpattern.util.Reflect;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Resolves the pattern inventories of an ExtendedAE Plus super assembler matrix cluster.
@@ -16,8 +14,6 @@ import java.util.concurrent.ConcurrentHashMap;
  * the mixin package so the mixin may reference it at runtime.</p>
  */
 public final class SuperMatrixPatternSources {
-    private static final Set<Class<?>> WARNED = ConcurrentHashMap.newKeySet();
-
     private SuperMatrixPatternSources() {
     }
 
@@ -46,10 +42,5 @@ public final class SuperMatrixPatternSources {
             }
         }
         return result;
-    }
-
-    /** True the first time a failure is reported for the class, so callers can WARN once. */
-    public static boolean firstFailure(Class<?> type) {
-        return WARNED.add(type);
     }
 }

@@ -67,4 +67,16 @@ class CompatReportTest {
         assertTrue(snapshot.notLoaded().isEmpty());
         assertTrue(snapshot.applied().isEmpty());
     }
+
+    @Test
+    void degradedEntriesAreSortedAndClearedOnReset() {
+        CompatReport.markDegraded("b.Host: Could not refresh");
+        CompatReport.markDegraded("a.Host: Could not expand");
+        CompatReport.markDegraded("a.Host: Could not expand");
+
+        assertEquals(List.of("a.Host: Could not expand", "b.Host: Could not refresh"),
+                List.copyOf(CompatReport.snapshot().degraded()));
+        CompatReport.resetForTests();
+        assertTrue(CompatReport.snapshot().degraded().isEmpty());
+    }
 }

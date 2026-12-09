@@ -82,7 +82,8 @@ public final class ModCommands {
         source.sendSuccess(() -> Component.literal("compat: applied=" + compat.applied().size()
                 + ", missing=" + compat.missing()
                 + ", notLoaded=" + compat.notLoaded()
-                + ", unsupportedHosts=" + compat.unsupportedHosts()), false);
+                + ", unsupportedHosts=" + compat.unsupportedHosts()
+                + ", degraded=" + compat.degraded()), false);
         return (int) visible;
     }
 

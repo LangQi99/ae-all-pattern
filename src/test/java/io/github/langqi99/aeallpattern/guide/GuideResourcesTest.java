@@ -18,8 +18,8 @@ class GuideResourcesTest {
             "tianshu_router.md", "multiblocks.md");
 
     @Test
-    void bothLanguagesParseWithTheInstalledGuideMeAndHaveValidLinks() throws Exception {
-        for (String language : List.of("en_us", "zh_cn")) {
+    void allLanguagesParseWithTheInstalledGuideMeAndHaveValidLinks() throws Exception {
+        for (String language : List.of("en_us", "zh_cn", "de_de")) {
             Path root = ASSETS.resolve("guides/aeallpattern/guide").resolve(language.equals("en_us") ? "" : "_" + language);
             Set<String> itemIds = new HashSet<>();
             for (String name : PAGES) {
@@ -44,7 +44,7 @@ class GuideResourcesTest {
     void dataDrivenGuideAndItemTranslationsArePresent() throws Exception {
         var definition = JsonParser.parseString(Files.readString(ASSETS.resolve("guideme_guides/guide.json"))).getAsJsonObject();
         assertEquals("en_us", definition.get("default_language").getAsString());
-        for (String language : List.of("en_us", "zh_cn")) {
+        for (String language : List.of("en_us", "zh_cn", "de_de")) {
             var translations = JsonParser.parseString(Files.readString(ASSETS.resolve("lang/" + language + ".json"))).getAsJsonObject();
             assertTrue(translations.has("item.aeallpattern.guide"));
         }

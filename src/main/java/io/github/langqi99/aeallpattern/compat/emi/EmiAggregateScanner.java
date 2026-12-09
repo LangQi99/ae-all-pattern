@@ -59,6 +59,13 @@ public final class EmiAggregateScanner {
         activeJob = null;
         try {
             job.finish();
+        } catch (RuntimeException error) {
+            // Never let a failed upload crash the client tick; a refresh must not stall the queue.
+            AeAllPattern.LOGGER.warn("EMI aggregate scan for {} failed to finish", job.catalystId, error);
+            if (job.replacementLibraryId != null) {
+                AggregateStartupRefreshService.skipCurrent(job.replacementLibraryId, job.catalystId,
+                        "the EMI scan could not be uploaded");
+            }
         } finally {
             RUNNING.set(false);
         }
@@ -88,7 +95,12 @@ public final class EmiAggregateScanner {
         List<EmiRecipe> candidates = categories.stream().filter(category -> category.getId().equals(categoryId))
                 .flatMap(c -> manager.getRecipes(c).stream())
                 .toList();
-        if (candidates.isEmpty() || !RUNNING.compareAndSet(false, true)) return false;
+        if (candidates.isEmpty()) return false;
+        if (!RUNNING.compareAndSet(false, true)) {
+            // Already scanning: swallow the click instead of starting a second scan via JEI.
+            show("message.aeallpattern.generator.scan_started");
+            return true;
+        }
         var connection = minecraft.getConnection();
         if (connection == null) { RUNNING.set(false); return true; }
         ResourceLocation catalystId = BuiltInRegistries.BLOCK.getKey(block);

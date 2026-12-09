@@ -156,6 +156,8 @@
   "message.aeallpattern.generator.empty": "Keine verwendbaren Muster gefunden",
   "message.aeallpattern.generator.jei_not_ready": "JEI-Rezepte sind noch nicht bereit",
   "message.aeallpattern.generator.scan_started": "Rezepte werden im Hintergrund gescannt; das Aggregat-Muster wird nach Abschluss erstellt",
+  "message.aeallpattern.generator.scan_busy": "Es läuft bereits ein Rezept-Scan; bitte warten, bis er abgeschlossen ist",
+  "message.aeallpattern.generator.upload_failed": "Das Aggregat-Muster konnte nicht an den Server gesendet werden; Details stehen im Log",
   "message.aeallpattern.generator.scan_progress": "Rezepte werden gescannt: %1$s / %2$s",
   "message.aeallpattern.generator.truncated": "Rezeptanzahl hat das Limit von %1$s überschritten; die ersten %2$s Rezepte wurden erzeugt",
   "message.aeallpattern.generator.no_jei_recipes": "Dieser Block ist nicht als JEI-Rezept-Katalysator registriert",

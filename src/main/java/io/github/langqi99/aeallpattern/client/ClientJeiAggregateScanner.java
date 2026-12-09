@@ -475,12 +475,27 @@ public final class ClientJeiAggregateScanner {
         if (pages.isEmpty()) {
             pages = List.of(List.of());
         }
+        List<GenerateAggregatePayload> payloads = new ArrayList<>(pages.size());
         for (int pageIndex = 0; pageIndex < pages.size(); pageIndex++) {
-            BindingNetwork.sendToServer(new GenerateAggregatePayload(
+            payloads.add(new GenerateAggregatePayload(
                     uploadId, target.machinePos(), target.catalystId(), target.machineKey(),
                     target.replacementLibraryId(), pageIndex, pages.size(),
                     selected.size(), pages.get(pageIndex)));
         }
+        // All or nothing: a page that fails to encode mid-upload would leave the earlier pages
+        // holding a server upload slot until it times out.
+        if (!GenerateAggregatePayload.STREAM_CODEC.encodesAll(payloads)) {
+            AeAllPattern.LOGGER.warn("Aggregate upload for {} not sent: a page could not be encoded",
+                    target.catalystId());
+            if (target.replacementLibraryId() != null) {
+                AggregateStartupRefreshService.skipCurrent(target.replacementLibraryId(), target.catalystId(),
+                        "an upload page could not be encoded");
+            } else {
+                show("message.aeallpattern.generator.upload_failed");
+            }
+            return;
+        }
+        payloads.forEach(BindingNetwork::sendToServer);
     }
 
     private static @NotNull List<List<AggregateRecipe>> createPages(List<AggregateRecipe> recipes) {

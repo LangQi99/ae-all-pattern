@@ -156,6 +156,8 @@
   "message.aeallpattern.generator.empty": "没有扫描到可用样板",
   "message.aeallpattern.generator.jei_not_ready": "JEI 配方尚未加载完成",
   "message.aeallpattern.generator.scan_started": "正在后台分帧扫描配方，完成后自动生成聚合样板",
+  "message.aeallpattern.generator.scan_busy": "已有配方扫描正在进行，请等待其完成",
+  "message.aeallpattern.generator.upload_failed": "聚合样板无法发送到服务器，详情请查看日志",
   "message.aeallpattern.generator.scan_progress": "正在扫描配方：%1$s / %2$s",
   "message.aeallpattern.generator.truncated": "配方数量超过上限 %1$s，已生成前 %2$s 条",
   "message.aeallpattern.generator.no_jei_recipes": "这个方块没有登记为 JEI 配方设备",

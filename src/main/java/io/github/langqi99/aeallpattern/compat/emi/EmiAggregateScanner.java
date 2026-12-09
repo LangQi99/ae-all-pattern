@@ -98,7 +98,7 @@ public final class EmiAggregateScanner {
         if (candidates.isEmpty()) return false;
         if (!RUNNING.compareAndSet(false, true)) {
             // Already scanning: swallow the click instead of starting a second scan via JEI.
-            show("message.aeallpattern.generator.scan_started");
+            show("message.aeallpattern.generator.scan_busy");
             return true;
         }
         var connection = minecraft.getConnection();

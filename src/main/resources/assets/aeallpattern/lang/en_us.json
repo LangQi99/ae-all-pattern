@@ -156,6 +156,8 @@
   "message.aeallpattern.generator.empty": "No usable patterns were found",
   "message.aeallpattern.generator.jei_not_ready": "JEI recipes are not ready yet",
   "message.aeallpattern.generator.scan_started": "Scanning recipes in the background; the aggregate pattern will be created when done",
+  "message.aeallpattern.generator.scan_busy": "A recipe scan is already running; wait until it finishes",
+  "message.aeallpattern.generator.upload_failed": "The aggregate pattern could not be sent to the server; see the log for details",
   "message.aeallpattern.generator.scan_progress": "Scanning recipes: %1$s / %2$s",
   "message.aeallpattern.generator.truncated": "Recipe count exceeded the limit of %1$s; generated the first %2$s recipes",
   "message.aeallpattern.generator.no_jei_recipes": "This block is not registered as a JEI recipe catalyst",

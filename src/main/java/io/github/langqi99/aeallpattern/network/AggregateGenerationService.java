@@ -45,7 +45,8 @@ public final class AggregateGenerationService {
             return;
         }
 
-        Upload upload = UPLOADS.acquire(player.getUUID(), payload.uploadId(), now, () -> new Upload(payload));
+        Upload upload = UPLOADS.acquire(
+                player.getUUID(), payload.uploadId(), now, payload.pageIndex() == 0, () -> new Upload(payload));
         if (upload == null) {
             // Pages arrive in order; tell the player once per rejected upload, not once per page.
             if (payload.pageIndex() == 0) {

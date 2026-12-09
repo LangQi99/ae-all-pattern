@@ -27,14 +27,15 @@ final class UploadRegistry<U> {
     }
 
     /**
-     * The player's upload with this id, created if needed, with its idle timer reset; {@code null}
-     * if it is new and the player already has the maximum number of uploads in flight.
+     * The player's upload with this id with its idle timer reset. A missing upload is created only
+     * when {@code mayCreate} (the first page); {@code null} if it is missing and may not be
+     * created, or the player already has the maximum number of uploads in flight.
      */
-    U acquire(UUID playerId, UUID uploadId, long now, Supplier<U> factory) {
+    U acquire(UUID playerId, UUID uploadId, long now, boolean mayCreate, Supplier<U> factory) {
         Key key = new Key(playerId, uploadId);
         Slot<U> slot = uploads.get(key);
         if (slot == null) {
-            if (activeCount(playerId) >= maxPerPlayer) {
+            if (!mayCreate || activeCount(playerId) >= maxPerPlayer) {
                 return null;
             }
             slot = new Slot<>(factory.get());

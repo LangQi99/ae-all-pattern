@@ -21,47 +21,58 @@ class UploadLimitTest {
     @Test
     void thirdConcurrentUploadIsRejected() {
         UUID first = UUID.randomUUID();
-        assertNotNull(registry.acquire(player, first, 0, () -> "first"));
-        assertNotNull(registry.acquire(player, UUID.randomUUID(), 0, () -> "second"));
+        assertNotNull(registry.acquire(player, first, 0, true, () -> "first"));
+        assertNotNull(registry.acquire(player, UUID.randomUUID(), 0, true, () -> "second"));
 
-        assertNull(registry.acquire(player, UUID.randomUUID(), 0, () -> "third"));
+        assertNull(registry.acquire(player, UUID.randomUUID(), 0, true, () -> "third"));
         // Further pages of an upload that already holds a slot keep their upload.
-        assertSame("first", registry.acquire(player, first, 1, () -> "replacement"));
+        assertSame("first", registry.acquire(player, first, 1, true, () -> "replacement"));
         // The limit is per player.
-        assertNotNull(registry.acquire(UUID.randomUUID(), UUID.randomUUID(), 1, () -> "other player"));
+        assertNotNull(registry.acquire(UUID.randomUUID(), UUID.randomUUID(), 1, true, () -> "other player"));
         assertEquals(2, registry.activeCount(player));
+    }
+
+    @Test
+    void laterPageWithoutSlotDoesNotCreateOne() {
+        UUID leftover = UUID.randomUUID();
+        assertNull(registry.acquire(player, leftover, 0, false, () -> "leftover"));
+        assertEquals(0, registry.activeCount(player));
+        // A page-0 upload still gets a slot, and later pages reuse it.
+        assertSame("first", registry.acquire(player, leftover, 1, true, () -> "first"));
+        assertSame("first", registry.acquire(player, leftover, 2, false, () -> "other"));
+        assertEquals(1, registry.activeCount(player));
     }
 
     @Test
     void finishedUploadFreesSlot() {
         UUID first = UUID.randomUUID();
-        registry.acquire(player, first, 0, () -> "first");
-        registry.acquire(player, UUID.randomUUID(), 0, () -> "second");
+        registry.acquire(player, first, 0, true, () -> "first");
+        registry.acquire(player, UUID.randomUUID(), 0, true, () -> "second");
 
         registry.release(player, first);
-        assertNotNull(registry.acquire(player, UUID.randomUUID(), 1, () -> "third"));
-        assertNull(registry.acquire(player, UUID.randomUUID(), 1, () -> "fourth"));
+        assertNotNull(registry.acquire(player, UUID.randomUUID(), 1, true, () -> "third"));
+        assertNull(registry.acquire(player, UUID.randomUUID(), 1, true, () -> "fourth"));
     }
 
     @Test
     void timedOutUploadsFreeTheirSlots() {
         UUID first = UUID.randomUUID();
         UUID second = UUID.randomUUID();
-        registry.acquire(player, first, 0, () -> "first");
-        registry.acquire(player, second, 50, () -> "second");
+        registry.acquire(player, first, 0, true, () -> "first");
+        registry.acquire(player, second, 50, true, () -> "second");
 
         registry.expire(TIMEOUT + 1);
         assertEquals(1, registry.activeCount(player));
         registry.expire(TIMEOUT + 51);
         assertEquals(0, registry.activeCount(player));
-        assertNotNull(registry.acquire(player, UUID.randomUUID(), TIMEOUT + 51, () -> "third"));
-        assertNotNull(registry.acquire(player, UUID.randomUUID(), TIMEOUT + 51, () -> "fourth"));
+        assertNotNull(registry.acquire(player, UUID.randomUUID(), TIMEOUT + 51, true, () -> "third"));
+        assertNotNull(registry.acquire(player, UUID.randomUUID(), TIMEOUT + 51, true, () -> "fourth"));
     }
 
     @Test
     void clearDropsEveryUpload() {
-        registry.acquire(player, UUID.randomUUID(), 0, () -> "first");
-        registry.acquire(player, UUID.randomUUID(), 0, () -> "second");
+        registry.acquire(player, UUID.randomUUID(), 0, true, () -> "first");
+        registry.acquire(player, UUID.randomUUID(), 0, true, () -> "second");
         registry.clear();
         assertEquals(0, registry.activeCount(player));
     }

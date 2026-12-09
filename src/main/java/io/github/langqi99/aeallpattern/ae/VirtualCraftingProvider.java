@@ -80,13 +80,7 @@ public final class VirtualCraftingProvider implements ICraftingProvider {
                 return false;
             }
         }
-        buffer.enqueue(
-                route.binding,
-                route.stableKey(),
-                route.recipe,
-                inputs,
-                route.recipe.output(),
-                route.recipe.processingTicks(), linker.getOperationOptions().allowsParallelQueue());
+        route.enqueue(buffer, inputs, linker.getOperationOptions().allowsParallelQueue());
         linker.saveChanges();
         PerformanceMetrics.pushAccepted();
         return true;

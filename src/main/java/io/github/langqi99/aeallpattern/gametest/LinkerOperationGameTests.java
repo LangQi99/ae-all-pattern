@@ -173,6 +173,34 @@ public final class LinkerOperationGameTests {
     }
 
     @GameTest(template = "empty", timeoutTicks = 40)
+    public static void finishedMachineTakesTheNextStepWithoutWaitingForTheTimer(GameTestHelper helper) {
+        var f = setup(helper);
+        f.linker.setOperationOptions(new LinkerOperationOptions(false, false, false));
+        var buffer = new IncomingBuffer();
+        enqueue(buffer, f, 1);
+        buffer.tick(helper.getLevel(), f.linker);
+        helper.assertTrue(f.furnace.getItem(0).getCount() == 1, "craft was not handed to the machine");
+        buffer.tick(helper.getLevel(), f.linker);
+        helper.assertFalse(buffer.canAccept(f.binding.bindingId(), "next_step", true),
+                "machine still holding its input took a different recipe");
+
+        // The machine consumed its input, but the output has not left the machine yet.
+        f.furnace.setItem(0, ItemStack.EMPTY);
+        f.furnace.setItem(2, new ItemStack(Items.IRON_INGOT));
+        buffer.tick(helper.getLevel(), f.linker);
+        helper.assertFalse(buffer.canAccept(f.binding.bindingId(), "next_step", true),
+                "released a craft whose output is still in the machine");
+
+        // Output returned: the craft is done long before its 240-tick timer.
+        f.furnace.setItem(2, ItemStack.EMPTY);
+        buffer.tick(helper.getLevel(), f.linker);
+        helper.assertTrue(buffer.canAccept(f.binding.bindingId(), "next_step", true),
+                "finished machine still waited for the fixed timer");
+        helper.assertFalse(buffer.hasWork(f.binding.bindingId()), "finished craft still counted as work");
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 40)
     public static void parallelQueueIsBoundedAndSurvivesReload(GameTestHelper helper) {
         var f = setup(helper);
         var buffer = new IncomingBuffer();

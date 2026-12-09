@@ -24,6 +24,10 @@ import net.minecraft.world.item.ItemStack;
 public final class IncomingBuffer {
     private static final int MAX_QUEUED_CRAFTS = 64;
     private static final int MAX_RECOVERED_STACKS = 64;
+    /** Output stacks moved back to ME per linker tick; bounds the per-tick cost. */
+    static final int MAX_RETURNS_PER_TICK = 32;
+    /** Machines per linker tick checked for "finished early"; the rest rotate in next tick. */
+    static final int MAX_IDLE_CHECKS_PER_TICK = 16;
     private static final String QUEUE_TAG = "IncomingQueue";
     private static final String PENDING_TAG = "PendingCrafts";
     private static final String RECOVERED_TAG = "RecoveredOutputs";
@@ -34,6 +38,7 @@ public final class IncomingBuffer {
     /** O(1) outstanding-work counter per binding, kept in sync with queue and pending. */
     private final java.util.Map<UUID, Integer> workCount = new java.util.HashMap<>();
     private final java.util.Map<UUID, AdaptiveDispatchBudget> dispatchBudgets = new java.util.HashMap<>();
+    private int idleCheckCursor;
 
     public void resetDispatchBudgets() { dispatchBudgets.clear(); }
 
@@ -318,49 +323,46 @@ public final class IncomingBuffer {
         }
     }
 
+    /**
+     * Moves finished outputs into ME storage, several stacks per tick: the next crafting step can
+     * only start once the previous step's output is in the network.
+     */
     private boolean drainBoundMachineOutput(
             ServerLevel linkerLevel, PatternLinkerBlockEntity linker) {
-        if (recoveredOutputs.size() >= MAX_RECOVERED_STACKS) {
-            return false;
-        }
         BindingSavedData savedData = BindingSavedData.get(linkerLevel.getServer());
+        int returned = 0;
         for (BindingRecord record : savedData.byAnchor(
                 net.minecraft.core.GlobalPos.of(linkerLevel.dimension(), linker.getBlockPos()))) {
-            ServerLevel targetLevel = linkerLevel.getServer().getLevel(record.target().dimension());
-            if (targetLevel == null || !targetLevel.hasChunkAt(record.target().pos())) {
+            BoundMachine machine = boundMachine(linkerLevel, record);
+            if (machine == null) {
                 continue;
             }
-            var target = targetLevel.getBlockEntity(record.target().pos());
-            ResourceLocation adapterId = ResourceLocation.tryParse(record.adapterId());
-            if (target == null || adapterId == null
-                    || !record.targetFingerprint().equals(BlockEntityFingerprint.of(target))) {
-                continue;
+            while (returned < MAX_RETURNS_PER_TICK && recoveredOutputs.size() < MAX_RECOVERED_STACKS) {
+                ItemStack available = machine.adapter().extractAnyOutput(machine.level(), record, true);
+                if (available.isEmpty()
+                        || linker.insertIntoNetwork(available, Actionable.SIMULATE) != available.getCount()) {
+                    break;
+                }
+                ItemStack extracted = machine.adapter().extractAnyOutput(machine.level(), record, false);
+                if (extracted.isEmpty()) {
+                    break;
+                }
+                returned++;
+                ItemStack remainder = insertIntoNetwork(linker, extracted);
+                int recovered = extracted.getCount() - remainder.getCount();
+                if (recovered > 0) {
+                    PerformanceMetrics.machineOutputRecovered(recovered);
+                }
+                if (!remainder.isEmpty()) {
+                    recoveredOutputs.add(new RecoveredOutput(record.bindingId(), remainder));
+                    break;
+                }
             }
-            var adapter = MachineAdapterRegistry.byId(adapterId)
-                    .filter(candidate -> candidate.supports(targetLevel, target));
-            if (adapter.isEmpty()) {
-                continue;
+            if (returned >= MAX_RETURNS_PER_TICK || recoveredOutputs.size() >= MAX_RECOVERED_STACKS) {
+                break;
             }
-            ItemStack available = adapter.get().extractAnyOutput(targetLevel, record, true);
-            if (available.isEmpty()
-                    || linker.insertIntoNetwork(available, Actionable.SIMULATE) != available.getCount()) {
-                continue;
-            }
-            ItemStack extracted = adapter.get().extractAnyOutput(targetLevel, record, false);
-            if (extracted.isEmpty()) {
-                continue;
-            }
-            ItemStack remainder = insertIntoNetwork(linker, extracted);
-            int recovered = extracted.getCount() - remainder.getCount();
-            if (recovered > 0) {
-                PerformanceMetrics.machineOutputRecovered(recovered);
-            }
-            if (!remainder.isEmpty()) {
-                recoveredOutputs.add(new RecoveredOutput(record.bindingId(), remainder));
-            }
-            return true;
         }
-        return false;
+        return returned > 0;
     }
 
     private boolean flushRecoveredOutputs(PatternLinkerBlockEntity linker) {
@@ -382,6 +384,13 @@ public final class IncomingBuffer {
         return false;
     }
 
+    /**
+     * Frees dispatched crafts so the machine can take its next recipe. A craft is released when
+     * its machine is provably done (no recipe input left, no output waiting) or, as an upper
+     * bound for machines that cannot report that, when its processing-time timer runs out.
+     * Waiting for the timer alone held every machine for processing time + 2 s even when it had
+     * long finished, which stalled the next step of a crafting chain.
+     */
     private boolean releaseFinishedCrafts(ServerLevel linkerLevel) {
         BindingSavedData savedData = BindingSavedData.get(linkerLevel.getServer());
         int before = pending.size();
@@ -395,7 +404,62 @@ public final class IncomingBuffer {
             }
             return release;
         });
+        java.util.Set<UUID> idle = idleMachines(linkerLevel, savedData);
+        if (!idle.isEmpty()) {
+            pending.removeIf(craft -> {
+                if (!idle.contains(craft.bindingId)) {
+                    return false;
+                }
+                decrementWork(craft.bindingId);
+                return true;
+            });
+        }
         return before != pending.size();
+    }
+
+    /** Machines with pending crafts that are done, checking a bounded, rotating subset per tick. */
+    private java.util.Set<UUID> idleMachines(ServerLevel linkerLevel, BindingSavedData savedData) {
+        if (pending.isEmpty()) {
+            return java.util.Set.of();
+        }
+        List<UUID> candidates = pending.stream().map(PendingCraft::bindingId).distinct().toList();
+        int checks = Math.min(MAX_IDLE_CHECKS_PER_TICK, candidates.size());
+        int start = Math.floorMod(idleCheckCursor, candidates.size());
+        idleCheckCursor = start + checks;
+        java.util.Set<UUID> idle = new java.util.HashSet<>();
+        for (int offset = 0; offset < checks; offset++) {
+            UUID bindingId = candidates.get((start + offset) % candidates.size());
+            BindingRecord record = savedData.find(bindingId).orElse(null);
+            BoundMachine machine = record == null ? null : boundMachine(linkerLevel, record);
+            // Cheap input check first; the output probe only runs for machines without input.
+            if (machine != null
+                    && !machine.adapter().isInputBlocked(machine.level(), record)
+                    && machine.adapter().extractAnyOutput(machine.level(), record, true).isEmpty()) {
+                idle.add(bindingId);
+            }
+        }
+        return idle;
+    }
+
+    private record BoundMachine(ServerLevel level, io.github.langqi99.aeallpattern.machine.MachineAdapter adapter) {
+    }
+
+    /** The loaded, unchanged machine of a binding and its adapter, or null. */
+    private static BoundMachine boundMachine(ServerLevel linkerLevel, BindingRecord record) {
+        ServerLevel targetLevel = linkerLevel.getServer().getLevel(record.target().dimension());
+        if (targetLevel == null || !targetLevel.hasChunkAt(record.target().pos())) {
+            return null;
+        }
+        var target = targetLevel.getBlockEntity(record.target().pos());
+        ResourceLocation adapterId = ResourceLocation.tryParse(record.adapterId());
+        if (target == null || adapterId == null
+                || !record.targetFingerprint().equals(BlockEntityFingerprint.of(target))) {
+            return null;
+        }
+        return MachineAdapterRegistry.byId(adapterId)
+                .filter(candidate -> candidate.supports(targetLevel, target))
+                .map(adapter -> new BoundMachine(targetLevel, adapter))
+                .orElse(null);
     }
 
     private static ItemStack insertIntoNetwork(PatternLinkerBlockEntity linker, ItemStack stack) {

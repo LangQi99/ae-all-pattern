@@ -104,15 +104,18 @@ public final class IncomingBuffer {
         }
 
         var options = linker.getOperationOptions();
-        java.util.Map<UUID, Integer> accepted = new java.util.HashMap<>();
+        // Counted per machine and recipe: each recipe ramps on its own (see AdaptiveDispatchBudget).
+        java.util.Map<RampKey, Integer> accepted = new java.util.HashMap<>();
         java.util.Set<UUID> blocked = new java.util.HashSet<>();
+        java.util.Set<RampKey> blockedRamps = new java.util.HashSet<>();
         int attempts = 0;
         for (int index = 0; index < queue.size() && attempts < AdaptiveDispatchBudget.MAX; index++) {
             BufferedInput buffered = queue.get(index);
             AdaptiveDispatchBudget budget = dispatchBudgets.computeIfAbsent(buffered.bindingId, ignored -> new AdaptiveDispatchBudget());
             int limit = budget.limit(buffered.patternKey, options.smartBatching());
+            RampKey rampKey = new RampKey(buffered.bindingId, buffered.patternKey);
             if (blocked.contains(buffered.bindingId)
-                    || accepted.getOrDefault(buffered.bindingId, 0) >= limit) continue;
+                    || accepted.getOrDefault(rampKey, 0) >= limit) continue;
             if (!options.allowsParallelQueue()
                     && pending.stream().anyMatch(craft -> craft.bindingId.equals(buffered.bindingId))) continue;
             Optional<BindingRecord> binding =
@@ -144,6 +147,7 @@ public final class IncomingBuffer {
                     || (options.blocking() && adapter.get().isInputBlocked(targetLevel, record))
                     || !adapter.get().insertRecipe(targetLevel, record, recipe, buffered.inputs)) {
                 blocked.add(buffered.bindingId);
+                blockedRamps.add(rampKey);
                 continue;
             }
 
@@ -155,14 +159,17 @@ public final class IncomingBuffer {
                     targetLevel.getGameTime() + buffered.processingTicks + 40L));
             // Work counter stays unchanged: the queue entry moved into pending.
             PerformanceMetrics.machineInputInserted(buffered.inputs.stream().mapToInt(ItemStack::getCount).sum());
-            accepted.merge(buffered.bindingId, 1, Integer::sum);
+            accepted.merge(rampKey, 1, Integer::sum);
             changed = true;
         }
-        java.util.Set<UUID> attempted = new java.util.HashSet<>(accepted.keySet());
-        attempted.addAll(blocked);
-        for (UUID id : attempted) dispatchBudgets.get(id).completed(
-                accepted.getOrDefault(id, 0), blocked.contains(id), options.smartBatching());
+        java.util.Set<RampKey> attempted = new java.util.HashSet<>(accepted.keySet());
+        attempted.addAll(blockedRamps);
+        for (RampKey key : attempted) dispatchBudgets.get(key.bindingId()).completed(key.patternKey(),
+                accepted.getOrDefault(key, 0), blockedRamps.contains(key), options.smartBatching());
         return changed;
+    }
+
+    private record RampKey(UUID bindingId, String patternKey) {
     }
 
     public List<ItemStack> recoverableDrops() {

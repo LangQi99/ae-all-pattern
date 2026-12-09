@@ -266,16 +266,31 @@ public final class AggregatePatternExpander {
      */
     public static List<IPatternDetails> expandScheduled(
             ItemStack aggregateStack, Level level, Runnable onCompletion) {
+        return expandScheduledWithStatus(aggregateStack, level, onCompletion).children();
+    }
+
+    /**
+     * Children published right now plus whether they are the complete list.
+     *
+     * @param complete {@code false} while a cold expansion is still running; the callback then
+     *                 fires once the full list is cached
+     */
+    public record ScheduledExpansion(List<IPatternDetails> children, boolean complete) {
+    }
+
+    /** {@link #expandScheduled} that also reports whether the returned list is complete. */
+    public static ScheduledExpansion expandScheduledWithStatus(
+            ItemStack aggregateStack, Level level, Runnable onCompletion) {
         ExpansionContext context = resolveContext(aggregateStack, level);
         if (context == null) {
-            return List.of();
+            return new ScheduledExpansion(List.of(), true);
         }
         List<IPatternDetails> cached = context.cache().get(context.key());
         if (cached != null) {
-            return cached;
+            return new ScheduledExpansion(cached, true);
         }
         if (synchronousMode) {
-            return expand(aggregateStack, level);
+            return new ScheduledExpansion(expand(aggregateStack, level), true);
         }
 
         MinecraftServer server = context.level().getServer();
@@ -285,7 +300,7 @@ public final class AggregatePatternExpander {
                 if (onCompletion != null) {
                     job.completionCallbacks.add(onCompletion);
                 }
-                return List.copyOf(job.partial);
+                return new ScheduledExpansion(List.copyOf(job.partial), false);
             }
         }
         PendingExpansion job = new PendingExpansion(context);
@@ -293,7 +308,7 @@ public final class AggregatePatternExpander {
             job.completionCallbacks.add(onCompletion);
         }
         jobs.add(job);
-        return List.copyOf(job.partial);
+        return new ScheduledExpansion(List.copyOf(job.partial), false);
     }
 
     /** Advances every pending scheduled expansion within the per-tick budget. Server thread only. */

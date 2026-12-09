@@ -57,6 +57,7 @@ public final class AeAllPattern {
                 PackagedAutoAggregateCompat.tickServer();
                 AggregateProviderRefreshService.tickServer(event.getServer());
                 AggregatePatternExpander.tickServer(event.getServer());
+                io.github.langqi99.aeallpattern.ae.UniversalAggregatePublication.tickServer();
             }
         });
         if (FMLEnvironment.dist == Dist.CLIENT) {

@@ -11,6 +11,7 @@ public final class AeAllPatternCommonConfig {
     public static final ForgeConfigSpec.IntValue SELECTION_DISPLAY_LIMIT;
     public static final ForgeConfigSpec.IntValue AGGREGATE_RECIPE_LIMIT;
     public static final ForgeConfigSpec.IntValue TAG_EXPANSION_LIMIT;
+    public static final ForgeConfigSpec.BooleanValue UNIVERSAL_PROVIDER_FALLBACK;
 
     static {
         ForgeConfigSpec.Builder builder = new ForgeConfigSpec.Builder();
@@ -38,6 +39,11 @@ public final class AeAllPatternCommonConfig {
         TAG_EXPANSION_LIMIT = builder
                 .comment("Maximum number of item alternatives expanded from one recipe ingredient tag.")
                 .defineInRange("tagExpansionLimit", 1024, 1, Integer.MAX_VALUE);
+        UNIVERSAL_PROVIDER_FALLBACK = builder
+                .comment("Expand aggregate patterns in pattern providers of addons without a dedicated compat layer.",
+                        "Children are only published when they can be written into the provider's own pattern list;",
+                        "otherwise the provider keeps the single aggregate pattern and is listed by /aeallpattern status.")
+                .define("universalProviderFallback", true);
         builder.pop();
         SPEC = builder.build();
     }

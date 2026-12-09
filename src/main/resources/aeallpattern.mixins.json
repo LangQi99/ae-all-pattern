@@ -8,6 +8,8 @@
   "mixins": [
     "AEBaseMenuAccessor",
     "NetworkCraftingProvidersAccessor",
+    "NetworkCraftingProvidersFallbackMixin",
+    "ProviderStateFallbackMixin",
     "TianshuCraftingServiceMixin",
     "TianshuCraftingCalculationMixin",
     "CraftingServiceSecondaryOutputMixin",

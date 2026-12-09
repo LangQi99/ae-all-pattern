@@ -91,6 +91,9 @@ The routing engine is bundled inside this mod. Thunderbolt and AE2 Lightning Tec
 | Machine ecosystems | Vanilla, Mekanism and tested factory add-ons, Create, Mystical Agriculture, Industrial Foregoing |
 | Crafting ecosystems | Vanilla crafting/stonecutting/smithing, Extended Crafting, PackagedAuto/PackagedExCrafting |
 | Pattern-provider add-ons | ExtendedAE, ExtendedAE Plus, AdvancedAE, Neo ECO AE Extension, AE2 Crystal Science, AE2 Lightning Tech, AE2LT Packaged Provider |
+| Project Infinity 0.1 pack versions | AE2 15.4.11, ExtendedAE Plus 1.6.3, AdvancedAE 1.3.6, PackagedAuto 3.4.15.46, Applied Mekanistics 1.4.3, Mekanism 10.4.16, JEI 15.56.0.205 load together in the dedicated-server GameTest profile; ExtendedAE 1.4.21 was checked with the pack jar locally. In-game acceptance in the pack and Neo ECO AE Extension 20.4.2 are **pending** (see below) |
+
+Neo ECO AE Extension 20.4.2 currently aborts the Forge 47.4.20 development launch with a Mixin `InvalidInjectionException` of its own (`submitJob` overload); whether it starts in the real pack is part of the [Project Infinity acceptance checklist](docs/testing/project-infinity-acceptance.md), which is still open. Until then, Neo ECO AE Extension 20.3.0 is the tested version.
 
 Optional integrations are isolated: their absence does not prevent the game or a dedicated server from starting. The release JAR does not bundle AE2, JEI, EMI, Mekanism, or any other external mod.
 

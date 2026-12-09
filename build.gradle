@@ -45,6 +45,15 @@ repositories {
     // The public endpoint redirects binary artifacts into /releases. Pointing
     // Gradle there directly avoids resolving only the POM without the mod JAR.
     maven { url = 'https://maven.blakesmods.com/releases' }
+    if (providers.gradleProperty('pack_infinity_extendedae_dir').isPresent()) {
+        // Local-only: the pack's ExtendedAE 1.4.21 jar is not published on Modrinth.
+        ivy {
+            url = file(providers.gradleProperty('pack_infinity_extendedae_dir').get()).toURI()
+            patternLayout { artifact '[artifact]-[revision].[ext]' }
+            metadataSources { artifact() }
+            content { includeModule 'local.pack', 'ExtendedAE' }
+        }
+    }
     // CurseMaven regularly rate-limits GitHub Actions. ExtendedAE 1.4.6 is not
     // published on Modrinth, so resolve the pinned CurseForge file directly
     // from its immutable CDN path without requesting generated Maven metadata.
@@ -313,6 +322,41 @@ dependencies {
     if (project.property('runtime_mekanism_addons').toBoolean()) {
         modRuntimeOnly "maven.modrinth:qDJXZJTz:PQ3IlR98"
         modRuntimeOnly "maven.modrinth:HUZkxNTQ:eTwlYRNB"
+    }
+
+    // "Project Infinity" pack profile: the exact addon versions of the modpack that
+    // docs/testing/project-infinity-acceptance.md targets. It is additive and
+    // runtime-only, and replaces the per-addon profiles above, so run it with
+    // runtime_jei/emi/mekanism/neoecoae/ae_provider_addons/extendedae_plus/
+    // packaged_addons/mekanism_addons=false and -Pae2_version=15.4.11. File IDs were
+    // read from each project's Modrinth version list. ExtendedAE 1.4.21 is
+    // CurseForge-only (no Modrinth file), so CI uses the newest Modrinth build (1.4.18);
+    // pass -Ppack_infinity_extendedae_dir=<folder holding ExtendedAE-1.20-1.4.21-forge.jar>
+    // to run the real pack jar locally.
+    if (providers.gradleProperty('runtime_pack_infinity').getOrElse('false').toBoolean()) {
+        if (providers.gradleProperty('pack_infinity_extendedae_dir').isPresent()) {
+            modRuntimeOnly "local.pack:ExtendedAE:1.20-1.4.21-forge"
+        } else {
+            modRuntimeOnly "maven.modrinth:JiOqfoFM:uq3lO4ER"           // ExtendedAE 1.4.18
+        }
+        modRuntimeOnly "maven.modrinth:UhW5uCKw:eoUaDkZf"               // Glodium 1.5
+        modRuntimeOnly "maven.modrinth:8BmcQJ2H:aC5KMoNg"               // GeckoLib 4.8.4
+        modRuntimeOnly "maven.modrinth:rxYaglEe:d83Wdhdn"               // AdvancedAE 1.3.6
+        modRuntimeOnly "maven.modrinth:xr109llC:HNyEHPOp"               // ExtendedAE Plus 1.6.3
+        // Neo ECO 20.4.2 (+ LDLib 1.0.52.a) is opt-in: in the Forge 47.4.20 dev runtime its
+        // CraftingServiceMixin#neoecoae$submitJobWithSimulationFlag targets a submitJob(..., Z)
+        // overload that AE2 15.4.11 does not have, and Mixin 0.8.5 aborts the launch with
+        // InvalidInjectionException (despite require = 0). Enable with
+        // -Ppack_infinity_neoecoae=true to reproduce.
+        if (providers.gradleProperty('pack_infinity_neoecoae').getOrElse('false').toBoolean()) {
+            modRuntimeOnly "maven.modrinth:B1CBVXHX:YSOP0G6O"           // LDLib 1.0.52.a
+            modRuntimeOnly "maven.modrinth:udZtKfzP:Qm3GW128"           // Neo ECO 20.4.2
+        }
+        modRuntimeOnly "com.blakebr0.cucumber:Cucumber:1.20.1-7.0.16@jar"
+        modRuntimeOnly "maven.modrinth:ugIdhQx4:JlONTeuu"               // PackagedAuto 3.4.15.46
+        modRuntimeOnly "mekanism:Mekanism:${mekanism_version}:all"      // Mekanism 10.4.16.80
+        modRuntimeOnly "maven.modrinth:applied-mekanistics:1.4.3"
+        modRuntimeOnly "mezz.jei:jei-${minecraft_version}-forge:15.56.0.205"
     }
 
     annotationProcessor 'org.spongepowered:mixin:0.8.5:processor'

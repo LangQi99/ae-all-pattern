@@ -22,6 +22,10 @@
 | 诊断 | 已实现 | `/aeallpattern status` 与管理员 `/aeallpattern perf` |
 | 绑定器自动投料的概率/流体/化学品/跨维度 | 暂不支持 | 聚合样板发布与机器执行是两条独立边界；执行仍需对应 AE 兼容层 |
 
+| Project Infinity 0.1 整合包版本（开发环境 GameTest） | 已验证（部分） | `-Pruntime_pack_infinity=true`：AE2 15.4.11、ExtendedAE Plus 1.6.3、AdvancedAE 1.3.6、PackagedAuto 3.4.15.46、Applied Mekanistics 1.4.3、Mekanism 10.4.16.80、JEI 15.56.0.205 同时加载，全部 GameTest 通过；ExtendedAE 1.4.21 仅用整合包 jar 在本机验证（CI 使用 Modrinth 上的 1.4.18） |
+| Project Infinity 整合包内实机验收 | 待验收 | 清单见 `docs/testing/project-infinity-acceptance.md`；MEGA 样板供应器、EAEP 1.6.3 超级装配矩阵、mae2/EAEP TAIL 注入、OmniSequence 批量查询、`/reload` 期间扫描等仅有单元测试或字节码核查 |
+| Neo ECO AE Extension 20.4.2 | 开发环境启动失败 | Forge 47.4.20 开发环境中其 `CraftingServiceMixin` 抛出 `InvalidInjectionException`（`submitJob` 重载）；整合包内是否正常待实机验收 |
+
 任何 Release 都必须同步更新本表，避免“文档愿景”被误认为已发布功能。
 
-1.20.1 测试矩阵固定使用 ExtendedAE Plus 1.6.1-f1 + ExtendedAE 1.4.6，以及 Neo ECO AE Extension 20.3.0。更高版本当前存在其自身的旧版 Mixin 目标不兼容，升级前必须重新完成启动与 GameTest 验证。
+1.20.1 默认测试矩阵仍使用 ExtendedAE Plus 1.6.1-f1 + ExtendedAE 1.4.6，以及 Neo ECO AE Extension 20.3.0；整合包版本档位（见上表）为附加配置。其中 ExtendedAE Plus 1.6.3 已在该档位通过启动与 GameTest；Neo ECO AE Extension 20.4.2 尚未通过（见上表）。

@@ -56,7 +56,7 @@ public final class VirtualCraftingProvider implements ICraftingProvider {
         }
         PatternRoute route = routes.get(virtual);
         if (route == null || !buffer.canAccept(route.binding.bindingId(),
-                route.recipe.fingerprint().stableKey(), linker.getOperationOptions().allowsParallelQueue())) {
+                route.stableKey(), linker.getOperationOptions().allowsParallelQueue())) {
             PerformanceMetrics.pushRejected();
             return false;
         }
@@ -82,7 +82,7 @@ public final class VirtualCraftingProvider implements ICraftingProvider {
         }
         buffer.enqueue(
                 route.binding,
-                route.recipe.fingerprint().stableKey(),
+                route.stableKey(),
                 route.recipe,
                 inputs,
                 route.recipe.output(),
@@ -98,7 +98,7 @@ public final class VirtualCraftingProvider implements ICraftingProvider {
             return true;
         }
         return routes.values().stream().allMatch(route -> !buffer.canAccept(route.binding.bindingId(),
-                route.recipe.fingerprint().stableKey(), linker.getOperationOptions().allowsParallelQueue()));
+                route.stableKey(), linker.getOperationOptions().allowsParallelQueue()));
     }
 
     public long catalogGeneration() {
@@ -170,17 +170,18 @@ public final class VirtualCraftingProvider implements ICraftingProvider {
             for (RecipeSnapshot recipe : catalog.recipes()) {
                 BindingPatternKey patternKey = new BindingPatternKey(binding.bindingId(), recipe.fingerprint());
                 AggregateRecipe aggregateRecipe = AggregateRecipe.from(recipe);
+                PatternRoute route = new PatternRoute(binding, recipe);
                 IPatternDetails processed = AggregatePatternExpander.expandRecipe(
                         aggregateRecipe,
                         options,
                         linkerLevel,
-                        "linker:" + binding.bindingId() + ":" + recipe.fingerprint().stableKey());
+                        "linker:" + binding.bindingId() + ":" + route.stableKey());
                 if (processed == null) {
                     continue;
                 }
                 VirtualPatternDetails details = new VirtualPatternDetails(
                         patternKey, processed);
-                rebuilt.put(details, new PatternRoute(binding, recipe));
+                rebuilt.put(details, route);
             }
         }
         commit(rebuilt);
@@ -267,9 +268,6 @@ public final class VirtualCraftingProvider implements ICraftingProvider {
         return List.copyOf(result);
     }
 
-    private record PatternRoute(BindingRecord binding, RecipeSnapshot recipe) {
-    }
-
     /**
      * Cross-tick rebuild of the route table. The linker keeps publishing the previous route
      * table while this runs, and the completed table is swapped in atomically so AE2 never
@@ -317,15 +315,16 @@ public final class VirtualCraftingProvider implements ICraftingProvider {
                     BindingPatternKey patternKey =
                             new BindingPatternKey(binding.bindingId(), recipe.fingerprint());
                     AggregateRecipe aggregateRecipe = AggregateRecipe.from(recipe);
+                    PatternRoute route = new PatternRoute(binding, recipe);
                     IPatternDetails processed = AggregatePatternExpander.expandRecipe(
                             aggregateRecipe,
                             options,
                             linkerLevel,
-                            "linker:" + binding.bindingId() + ":" + recipe.fingerprint().stableKey());
+                            "linker:" + binding.bindingId() + ":" + route.stableKey());
                     if (processed != null) {
                         rebuilt.put(
                                 new VirtualPatternDetails(patternKey, processed),
-                                new PatternRoute(binding, recipe));
+                                route);
                     }
                     if (steps >= MAX_STEPS_PER_TICK || System.nanoTime() >= deadline) {
                         if (recipeCursor >= currentCatalog.size()) {

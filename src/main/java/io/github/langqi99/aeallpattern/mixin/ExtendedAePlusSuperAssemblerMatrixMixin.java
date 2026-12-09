@@ -9,6 +9,7 @@ import io.github.langqi99.aeallpattern.aggregate.AggregateProviderExpansion;
 import io.github.langqi99.aeallpattern.util.Reflect;
 import java.util.List;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.entity.BlockEntity;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Pseudo;
 import org.spongepowered.asm.mixin.injection.At;
@@ -30,7 +31,7 @@ public abstract class ExtendedAePlusSuperAssemblerMatrixMixin {
             if (core == null) {
                 return;
             }
-            Level level = (Level) Reflect.invoke(core, "getLevel");
+            Level level = core instanceof BlockEntity entity ? entity.getLevel() : null;
             @SuppressWarnings("unchecked")
             List<Object> sources = (List<Object>) Reflect.invoke(this, "getPatternInventorySources");
             List<IPatternDetails> patterns = new java.util.ArrayList<>(callback.getReturnValue());

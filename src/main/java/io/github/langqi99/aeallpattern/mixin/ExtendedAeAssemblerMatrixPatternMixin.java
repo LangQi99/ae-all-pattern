@@ -10,6 +10,7 @@ import io.github.langqi99.aeallpattern.aggregate.AggregateProviderExpansion;
 import io.github.langqi99.aeallpattern.util.Reflect;
 import java.util.List;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.entity.BlockEntity;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Pseudo;
 import org.spongepowered.asm.mixin.Unique;
@@ -33,7 +34,7 @@ public abstract class ExtendedAeAssemblerMatrixPatternMixin {
     @SuppressWarnings("unchecked")
     private void aeallpattern$expandAggregatePatterns(CallbackInfo callback) {
         try {
-            Level level = (Level) Reflect.invoke(this, "getLevel");
+            Level level = ((Object) this) instanceof BlockEntity entity ? entity.getLevel() : null;
             List<IPatternDetails> patterns = Reflect.field(this, "patterns", List.class);
             InternalInventory inventory = Reflect.field(this, "patternInventory", InternalInventory.class);
             if (level == null || patterns == null || inventory == null) {
@@ -46,7 +47,7 @@ public abstract class ExtendedAeAssemblerMatrixPatternMixin {
                     patterns.add(pattern);
                 }
             });
-        } catch (ReflectiveOperationException | RuntimeException error) {
+        } catch (RuntimeException error) {
             AeAllPattern.LOGGER.debug("Could not expand assembler-matrix aggregate patterns", error);
         }
     }

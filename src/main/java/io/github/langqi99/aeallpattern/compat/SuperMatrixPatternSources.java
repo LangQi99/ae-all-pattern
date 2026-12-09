@@ -22,6 +22,10 @@ public final class SuperMatrixPatternSources {
         List<InternalInventory> result = new ArrayList<>();
         try {
             Object inventories = Reflect.invoke(cluster, "getPatternInventories");
+            if (inventories == null) {
+                // The new API exists but has nothing yet: an empty result, not a legacy lookup.
+                return result;
+            }
             if (inventories instanceof InternalInventory[] array) {
                 for (InternalInventory inventory : array) {
                     if (inventory != null) {

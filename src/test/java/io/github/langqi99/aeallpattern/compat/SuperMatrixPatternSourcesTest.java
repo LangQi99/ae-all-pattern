@@ -38,6 +38,12 @@ class SuperMatrixPatternSourcesTest {
         }
     }
 
+    public static class NullInventories {
+        public InternalInventory[] getPatternInventories() {
+            return null;
+        }
+    }
+
     public static class NoShape {
     }
 
@@ -59,6 +65,11 @@ class SuperMatrixPatternSourcesTest {
         List<InternalInventory> inventories = SuperMatrixPatternSources.inventories(new OldShape());
         assertEquals(1, inventories.size());
         assertSame(A, inventories.get(0));
+    }
+
+    @Test
+    void nullInventoriesYieldEmptyResultWithoutLegacyLookup() throws Exception {
+        assertEquals(List.of(), SuperMatrixPatternSources.inventories(new NullInventories()));
     }
 
     @Test

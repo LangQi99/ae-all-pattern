@@ -12,6 +12,7 @@
 - Mekanism: the Linker now binds the Combiner, the Precision Sawmill and their factories, and accepts Mekanism Extras (absolute/supreme/cosmic/infinite) factories for every supported operation. Combiner inputs go in as one transaction.
 - Linker: smart batching keeps its ramp per recipe, so machines fed alternating recipes no longer stay at 1-2 crafts per tick. Each linker has two new settings in its GUI: "Max/tick" caps smart batching (1-64, default 64) and "Interval" sets how often buffered crafts are handed to machines (1-40 ticks, default 1).
 - Linker: a dispatched craft is released as soon as its machine is done (no recipe input left, no output waiting) instead of always waiting processing time + 2 s, so the next step of a crafting chain starts at once; auto-return moves up to 32 output stacks per tick instead of one. Both checks are bounded per tick.
+- Linker: machines with the same recipe on one Linker share a request (each craft goes to the least loaded machine that can take it); the 64-craft limit is now per machine; Mekanism factory inputs spread over all process slots; no fixed per-tick limits, instead a TPS governor halves Linker work per tick when the TPS stays below `throttleMinTps` (default 18) for `throttleWindowSeconds` (default 10) and raises it again after recovery.
 - Release verification now checks the manifest's Mixin configs; add Project Infinity acceptance tests and a pack-version CI profile.
 
 ## 0.2.8-beta.1 - 2026-10-28

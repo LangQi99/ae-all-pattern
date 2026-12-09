@@ -204,6 +204,11 @@ class MekanismItemToItemAdapter implements MachineAdapter {
 
     @Override
     public boolean insert(ServerLevel level, BindingRecord binding, ItemStack stack) {
+        // Balanced direct insert first: item handlers fill the first matching slot to 64, which
+        // left every other process slot of a factory idle.
+        if (forceInsertIntoMekanismInput(level, binding, stack)) {
+            return true;
+        }
         for (Direction side : preferredFirst(binding.clickedSide())) {
             var handler = ItemHandlerTransfer.find(level, binding.target().pos(), side);
             if (ItemHandlerTransfer.insertFully(handler, stack)) {
@@ -216,7 +221,7 @@ class MekanismItemToItemAdapter implements MachineAdapter {
                 ItemHandlerTransfer.find(level, binding.target().pos(), null), stack)) {
             return true;
         }
-        return forceInsertIntoMekanismInput(level, binding, stack);
+        return false;
     }
 
     @Override
@@ -270,15 +275,29 @@ class MekanismItemToItemAdapter implements MachineAdapter {
         return insertIntoInputSlots(inventory, stack.copy(), Action.EXECUTE).isEmpty();
     }
 
+    /**
+     * Inserts into the machine's input slots, spreading over a factory's process slots: the least
+     * filled input slot that accepts the item is tried first (stable, so SIMULATE and EXECUTE pick
+     * the same slots). Other non-output slots follow, as before.
+     */
     static ItemStack insertIntoInputSlots(
             IMekanismInventory inventory, ItemStack stack, Action action) {
-        ItemStack remainder = stack;
+        List<IInventorySlot> inputs = new ArrayList<>();
+        List<IInventorySlot> others = new ArrayList<>();
         for (IInventorySlot slot : inventory.getInventorySlots(null)) {
-            if (remainder.isEmpty()) {
-                break;
+            if (isSlotType(slot, INPUT_SLOT)) {
+                inputs.add(slot);
+            } else if (!isSlotType(slot, OUTPUT_SLOT)) {
+                others.add(slot);
             }
-            if (isSlotType(slot, INPUT_SLOT)
-                    || !isSlotType(slot, OUTPUT_SLOT)) {
+        }
+        inputs.sort(Comparator.comparingInt(IInventorySlot::getCount));
+        ItemStack remainder = stack;
+        for (List<IInventorySlot> group : List.of(inputs, others)) {
+            for (IInventorySlot slot : group) {
+                if (remainder.isEmpty()) {
+                    return remainder;
+                }
                 remainder = slot.insertItem(remainder, action, AutomationType.MANUAL);
             }
         }

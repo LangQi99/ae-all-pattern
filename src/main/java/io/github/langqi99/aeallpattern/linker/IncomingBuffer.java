@@ -22,12 +22,9 @@ import net.minecraft.world.item.ItemStack;
 /** Persistent ownership boundary between AE and an external machine. */
 @SuppressWarnings("deprecation")
 public final class IncomingBuffer {
-    private static final int MAX_QUEUED_CRAFTS = 64;
+    /** Queued plus in-flight crafts per bound machine; each machine has its own room. */
+    static final int MAX_CRAFTS_PER_MACHINE = 64;
     private static final int MAX_RECOVERED_STACKS = 64;
-    /** Output stacks moved back to ME per linker tick; bounds the per-tick cost. */
-    static final int MAX_RETURNS_PER_TICK = 32;
-    /** Machines per linker tick checked for "finished early"; the rest rotate in next tick. */
-    static final int MAX_IDLE_CHECKS_PER_TICK = 16;
     private static final String QUEUE_TAG = "IncomingQueue";
     private static final String PENDING_TAG = "PendingCrafts";
     private static final String RECOVERED_TAG = "RecoveredOutputs";
@@ -37,16 +34,24 @@ public final class IncomingBuffer {
     private final List<RecoveredOutput> recoveredOutputs = new ArrayList<>();
     /** O(1) outstanding-work counter per binding, kept in sync with queue and pending. */
     private final java.util.Map<UUID, Integer> workCount = new java.util.HashMap<>();
+    /** Outstanding work per binding and recipe, for O(1) "other recipe in flight?" checks. */
+    private final java.util.Map<UUID, java.util.Map<String, Integer>> workByPattern = new java.util.HashMap<>();
     private final java.util.Map<UUID, AdaptiveDispatchBudget> dispatchBudgets = new java.util.HashMap<>();
     private int idleCheckCursor;
 
     public void resetDispatchBudgets() { dispatchBudgets.clear(); }
 
     public boolean canAccept(UUID bindingId, String patternKey, boolean parallel) {
-        if (queue.size() + pending.size() >= MAX_QUEUED_CRAFTS) return false;
-        if (!parallel) return !hasWork(bindingId);
-        return queue.stream().noneMatch(input -> input.bindingId.equals(bindingId) && !input.patternKey.equals(patternKey))
-                && pending.stream().noneMatch(input -> input.bindingId.equals(bindingId) && !input.patternKey.equals(patternKey));
+        int work = workCount.getOrDefault(bindingId, 0);
+        if (work >= MAX_CRAFTS_PER_MACHINE) return false;
+        if (!parallel) return work == 0;
+        var patterns = workByPattern.get(bindingId);
+        return patterns == null || patterns.isEmpty() || patterns.size() == 1 && patterns.containsKey(patternKey);
+    }
+
+    /** Queued plus in-flight crafts of a machine; the load balancer prefers the lowest. */
+    public int load(UUID bindingId) {
+        return workCount.getOrDefault(bindingId, 0);
     }
 
     public boolean canAccept(UUID bindingId) {
@@ -57,16 +62,24 @@ public final class IncomingBuffer {
         return workCount.getOrDefault(bindingId, 0) > 0;
     }
 
-    private void incrementWork(UUID bindingId) {
+    private void incrementWork(UUID bindingId, String patternKey) {
         workCount.merge(bindingId, 1, Integer::sum);
+        workByPattern.computeIfAbsent(bindingId, ignored -> new java.util.HashMap<>()).merge(patternKey, 1, Integer::sum);
     }
 
-    private void decrementWork(UUID bindingId) {
+    private void decrementWork(UUID bindingId, String patternKey) {
         Integer count = workCount.get(bindingId);
         if (count == null || count <= 1) {
             workCount.remove(bindingId);
         } else {
             workCount.put(bindingId, count - 1);
+        }
+        var patterns = workByPattern.get(bindingId);
+        if (patterns != null) {
+            patterns.computeIfPresent(patternKey, (key, value) -> value <= 1 ? null : value - 1);
+            if (patterns.isEmpty()) {
+                workByPattern.remove(bindingId);
+            }
         }
     }
 
@@ -97,13 +110,15 @@ public final class IncomingBuffer {
         queue.add(new BufferedInput(
                 binding.bindingId(), patternKey, recipe.recipeId(),
                 inputs.stream().map(ItemStack::copy).toList(), output.copy(), Math.max(1, processingTicks)));
-        incrementWork(binding.bindingId());
+        incrementWork(binding.bindingId(), patternKey);
     }
 
     public boolean tick(ServerLevel linkerLevel, PatternLinkerBlockEntity linker) {
+        // Unbounded while the server keeps up; the governor shrinks it under sustained low TPS.
+        int budget = LinkerThroughputGovernor.server().budget();
         boolean changed = flushRecoveredOutputs(linker);
-        if (linker.getOperationOptions().autoReturn()) changed |= drainBoundMachineOutput(linkerLevel, linker);
-        changed |= releaseFinishedCrafts(linkerLevel);
+        if (linker.getOperationOptions().autoReturn()) changed |= drainBoundMachineOutput(linkerLevel, linker, budget);
+        changed |= releaseFinishedCrafts(linkerLevel, budget);
         var settings = linker.getDispatchSettings();
         // Only handing crafts to machines is paced; returns and releases above run every tick.
         if (queue.isEmpty() || !settings.dispatchesOn(linkerLevel.getGameTime())) {
@@ -115,16 +130,17 @@ public final class IncomingBuffer {
         java.util.Map<RampKey, Integer> accepted = new java.util.HashMap<>();
         java.util.Set<UUID> blocked = new java.util.HashSet<>();
         java.util.Set<RampKey> blockedRamps = new java.util.HashSet<>();
+        java.util.Set<UUID> busy = options.allowsParallelQueue() ? java.util.Set.of()
+                : pending.stream().map(PendingCraft::bindingId).collect(java.util.stream.Collectors.toSet());
         int attempts = 0;
-        for (int index = 0; index < queue.size() && attempts < AdaptiveDispatchBudget.MAX; index++) {
+        for (int index = 0; index < queue.size() && attempts < budget; index++) {
             BufferedInput buffered = queue.get(index);
-            AdaptiveDispatchBudget budget = dispatchBudgets.computeIfAbsent(buffered.bindingId, ignored -> new AdaptiveDispatchBudget());
-            int limit = budget.limit(buffered.patternKey, options.smartBatching(), settings.batchLimit());
+            AdaptiveDispatchBudget ramp = dispatchBudgets.computeIfAbsent(buffered.bindingId, ignored -> new AdaptiveDispatchBudget());
+            int limit = ramp.limit(buffered.patternKey, options.smartBatching(), settings.batchLimit());
             RampKey rampKey = new RampKey(buffered.bindingId, buffered.patternKey);
             if (blocked.contains(buffered.bindingId)
                     || accepted.getOrDefault(rampKey, 0) >= limit) continue;
-            if (!options.allowsParallelQueue()
-                    && pending.stream().anyMatch(craft -> craft.bindingId.equals(buffered.bindingId))) continue;
+            if (busy.contains(buffered.bindingId)) continue;
             Optional<BindingRecord> binding =
                     BindingSavedData.get(linkerLevel.getServer()).find(buffered.bindingId);
             if (binding.isEmpty()) {
@@ -200,6 +216,7 @@ public final class IncomingBuffer {
         pending.removeIf(craft -> craft.bindingId.equals(bindingId));
         recoveredOutputs.removeIf(output -> output.bindingId.equals(bindingId));
         workCount.remove(bindingId);
+        workByPattern.remove(bindingId);
         dispatchBudgets.remove(bindingId);
         return List.copyOf(recovered);
     }
@@ -209,6 +226,7 @@ public final class IncomingBuffer {
         pending.clear();
         recoveredOutputs.clear();
         workCount.clear();
+        workByPattern.clear();
         dispatchBudgets.clear();
     }
 
@@ -281,7 +299,7 @@ public final class IncomingBuffer {
                         List.copyOf(inputs),
                         output,
                         Math.max(1, tag.getInt("ProcessingTicks"))));
-                incrementWork(bindingId);
+                incrementWork(bindingId, tag.getString("PatternKey"));
             }
         }
         ListTag pendingTag = parent.getList(PENDING_TAG, Tag.TAG_COMPOUND);
@@ -295,7 +313,7 @@ public final class IncomingBuffer {
                         tag.getString("PatternKey"),
                         output,
                         tag.getLong("ReleaseAt")));
-                incrementWork(bindingId);
+                incrementWork(bindingId, tag.getString("PatternKey"));
                 ItemStack legacyRecovered = parseStack(tag.get("RecoveredOutput"));
                 if (!legacyRecovered.isEmpty()) {
                     recoveredOutputs.add(new RecoveredOutput(bindingId, legacyRecovered));
@@ -328,7 +346,7 @@ public final class IncomingBuffer {
      * only start once the previous step's output is in the network.
      */
     private boolean drainBoundMachineOutput(
-            ServerLevel linkerLevel, PatternLinkerBlockEntity linker) {
+            ServerLevel linkerLevel, PatternLinkerBlockEntity linker, int budget) {
         BindingSavedData savedData = BindingSavedData.get(linkerLevel.getServer());
         int returned = 0;
         for (BindingRecord record : savedData.byAnchor(
@@ -337,7 +355,7 @@ public final class IncomingBuffer {
             if (machine == null) {
                 continue;
             }
-            while (returned < MAX_RETURNS_PER_TICK && recoveredOutputs.size() < MAX_RECOVERED_STACKS) {
+            while (returned < budget && recoveredOutputs.size() < MAX_RECOVERED_STACKS) {
                 ItemStack available = machine.adapter().extractAnyOutput(machine.level(), record, true);
                 if (available.isEmpty()
                         || linker.insertIntoNetwork(available, Actionable.SIMULATE) != available.getCount()) {
@@ -358,7 +376,7 @@ public final class IncomingBuffer {
                     break;
                 }
             }
-            if (returned >= MAX_RETURNS_PER_TICK || recoveredOutputs.size() >= MAX_RECOVERED_STACKS) {
+            if (returned >= budget || recoveredOutputs.size() >= MAX_RECOVERED_STACKS) {
                 break;
             }
         }
@@ -391,7 +409,7 @@ public final class IncomingBuffer {
      * Waiting for the timer alone held every machine for processing time + 2 s even when it had
      * long finished, which stalled the next step of a crafting chain.
      */
-    private boolean releaseFinishedCrafts(ServerLevel linkerLevel) {
+    private boolean releaseFinishedCrafts(ServerLevel linkerLevel, int budget) {
         BindingSavedData savedData = BindingSavedData.get(linkerLevel.getServer());
         int before = pending.size();
         pending.removeIf(craft -> {
@@ -400,17 +418,17 @@ public final class IncomingBuffer {
                     .map(level -> level.getGameTime() >= craft.releaseAt)
                     .orElse(true);
             if (release) {
-                decrementWork(craft.bindingId);
+                decrementWork(craft.bindingId, craft.patternKey);
             }
             return release;
         });
-        java.util.Set<UUID> idle = idleMachines(linkerLevel, savedData);
+        java.util.Set<UUID> idle = idleMachines(linkerLevel, savedData, budget);
         if (!idle.isEmpty()) {
             pending.removeIf(craft -> {
                 if (!idle.contains(craft.bindingId)) {
                     return false;
                 }
-                decrementWork(craft.bindingId);
+                decrementWork(craft.bindingId, craft.patternKey);
                 return true;
             });
         }
@@ -418,12 +436,12 @@ public final class IncomingBuffer {
     }
 
     /** Machines with pending crafts that are done, checking a bounded, rotating subset per tick. */
-    private java.util.Set<UUID> idleMachines(ServerLevel linkerLevel, BindingSavedData savedData) {
+    private java.util.Set<UUID> idleMachines(ServerLevel linkerLevel, BindingSavedData savedData, int budget) {
         if (pending.isEmpty()) {
             return java.util.Set.of();
         }
         List<UUID> candidates = pending.stream().map(PendingCraft::bindingId).distinct().toList();
-        int checks = Math.min(MAX_IDLE_CHECKS_PER_TICK, candidates.size());
+        int checks = Math.min(budget, candidates.size());
         int start = Math.floorMod(idleCheckCursor, candidates.size());
         idleCheckCursor = start + checks;
         java.util.Set<UUID> idle = new java.util.HashSet<>();

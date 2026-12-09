@@ -57,6 +57,7 @@ public final class AeAllPattern {
             AggregateProviderRefreshService.clearServerState(event.getServer());
             io.github.langqi99.aeallpattern.ae.UniversalAggregatePublication.clearDeferredState();
             io.github.langqi99.aeallpattern.network.AggregateGenerationService.clearUploads();
+            io.github.langqi99.aeallpattern.linker.LinkerThroughputGovernor.reset();
         });
         MinecraftForge.EVENT_BUS.addListener((TickEvent.ServerTickEvent event) -> {
             if (event.phase == TickEvent.Phase.END) {
@@ -64,6 +65,8 @@ public final class AeAllPattern {
                 AggregateProviderRefreshService.tickServer(event.getServer());
                 AggregatePatternExpander.tickServer(event.getServer());
                 io.github.langqi99.aeallpattern.ae.UniversalAggregatePublication.tickServer();
+                io.github.langqi99.aeallpattern.config.AeAllPatternCommonConfig.tickLinkerThrottle(
+                        event.getServer().getAverageTickTime(), event.getServer().getTickCount());
             }
         });
         if (FMLEnvironment.dist == Dist.CLIENT) {

@@ -206,7 +206,8 @@ public final class LinkerOperationGameTests {
         var buffer = new IncomingBuffer();
         enqueue(buffer, f, 64);
         helper.assertFalse(buffer.canAccept(f.binding.bindingId(), "iron", true), "unbounded queue");
-        helper.assertFalse(buffer.canAccept(UUID.randomUUID(), "iron", true), "global limit bypassed");
+        helper.assertTrue(buffer.canAccept(UUID.randomUUID(), "iron", true),
+                "a full machine blocked another machine; the limit is per machine");
         var saved = new net.minecraft.nbt.CompoundTag();
         buffer.save(saved);
         var restored = new IncomingBuffer();
@@ -241,6 +242,36 @@ public final class LinkerOperationGameTests {
         helper.assertFalse(adapter.isInputBlocked(helper.getLevel(), f.binding), "Mekanism fuel/output blocked dispatch");
         input.getClass().getMethod("setStack", ItemStack.class).invoke(input, new ItemStack(Items.RAW_IRON));
         helper.assertTrue(adapter.isInputBlocked(helper.getLevel(), f.binding), "Mekanism occupied input was ignored");
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 40)
+    public static void mekanismFactoryInputsSpreadOverProcessSlots(GameTestHelper helper) throws ReflectiveOperationException {
+        var block = net.minecraft.core.registries.BuiltInRegistries.BLOCK.get(
+                new ResourceLocation("mekanism", "basic_smelting_factory"));
+        if (block == Blocks.AIR) { helper.succeed(); return; }
+        var f = setup(helper);
+        helper.setBlock(new BlockPos(3, 1, 1), block);
+        var level = helper.getLevel();
+        var target = level.getBlockEntity(f.furnace.getBlockPos());
+        var adapter = MachineAdapterRegistry.find(level, target).orElseThrow();
+        var binding = new BindingRecord(1, UUID.randomUUID(), UUID.randomUUID(),
+                GlobalPos.of(level.dimension(), f.linker.getBlockPos()), GlobalPos.of(level.dimension(), target.getBlockPos()),
+                Direction.NORTH, BlockEntityFingerprint.of(f.linker), BlockEntityFingerprint.of(target),
+                adapter.id().toString(), adapter.schemaVersion(), level.getGameTime(), level.getGameTime());
+        for (int craft = 0; craft < 3; craft++) {
+            helper.assertTrue(adapter.insert(level, binding, new ItemStack(Items.RAW_IRON)), "factory rejected input");
+        }
+        var slots = (List<?>) target.getClass().getMethod("getInventorySlots", Direction.class).invoke(target, new Object[]{null});
+        int used = 0;
+        for (Object slot : slots) {
+            boolean input = false;
+            for (Class<?> type = slot.getClass(); type != null; type = type.getSuperclass()) {
+                input |= type.getSimpleName().equals("InputInventorySlot");
+            }
+            if (input && !(Boolean) slot.getClass().getMethod("isEmpty").invoke(slot)) used++;
+        }
+        helper.assertTrue(used == 3, "factory inputs stacked into " + used + " of 3 process slots");
         helper.succeed();
     }
 
@@ -282,6 +313,45 @@ public final class LinkerOperationGameTests {
             helper.assertTrue(provider.pushPattern(relaxed, new KeyCounter[]{counter}), "disabled batching incorrectly enabled blocking");
             buffer.tick(helper.getLevel(), f.linker);
             helper.assertTrue(f.furnace.getItem(0).getCount() == 1, "disabled batching dispatched more than one craft");
+            helper.succeed();
+        });
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 80)
+    public static void sameRecipeMachinesShareOneRequest(GameTestHelper helper) {
+        var f = setup(helper);
+        BlockPos secondPos = new BlockPos(3, 1, 3);
+        helper.setBlock(secondPos, Blocks.FURNACE);
+        var level = helper.getLevel();
+        var second = (FurnaceBlockEntity) level.getBlockEntity(helper.absolutePos(secondPos));
+        var adapter = MachineAdapterRegistry.find(level, second).orElseThrow();
+        BindingSavedData.get(level.getServer()).put(new BindingRecord(1, UUID.randomUUID(), UUID.randomUUID(),
+                GlobalPos.of(level.dimension(), f.linker.getBlockPos()), GlobalPos.of(level.dimension(), second.getBlockPos()),
+                Direction.NORTH, BlockEntityFingerprint.of(f.linker), BlockEntityFingerprint.of(second),
+                adapter.id().toString(), adapter.schemaVersion(), level.getGameTime(), level.getGameTime()));
+        helper.runAfterDelay(10, () -> {
+            f.linker.setOperationOptions(new LinkerOperationOptions(false, true, false));
+            var buffer = new IncomingBuffer();
+            var provider = new io.github.langqi99.aeallpattern.ae.VirtualCraftingProvider(f.linker, buffer);
+            provider.refresh();
+            var ironPatterns = provider.getAvailablePatterns().stream().filter(pattern ->
+                    pattern.getInputs().length == 1
+                    && pattern.getInputs()[0].getPossibleInputs()[0].what() instanceof AEItemKey key
+                    && key.getItem() == Items.RAW_IRON).toList();
+            helper.assertTrue(ironPatterns.size() == 2, "expected one raw iron pattern per furnace");
+            var requested = ironPatterns.get(0);
+            for (int push = 0; push < 4; push++) {
+                KeyCounter counter = new KeyCounter();
+                counter.add(AEItemKey.of(Items.RAW_IRON), 1);
+                helper.assertTrue(provider.pushPattern(requested, new KeyCounter[]{counter}), "push rejected");
+            }
+            buffer.tick(level, f.linker);
+            int first = f.furnace.getItem(0).getCount();
+            int other = second.getItem(0).getCount();
+            helper.assertTrue(first > 0 && other > 0,
+                    "one pattern's crafts were not spread over both furnaces: " + first + "/" + other);
+            helper.assertTrue(buffer.recoverableDrops().stream().mapToInt(ItemStack::getCount).sum() + first + other == 4,
+                    "load balancing lost or duplicated input: " + first + "/" + other + " + " + buffer.recoverableDrops());
             helper.succeed();
         });
     }

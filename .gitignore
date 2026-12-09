@@ -1,11 +1,18 @@
+# ── Gradle / build output ──────────────────────────────────────────
 .gradle/
 build/
 out/
+*.class
+
+# ── Minecraft run directories ──────────────────────────────────────
 run/
+run-data/
 run-gametest/
 run-gametest-*/
 run-immersive-catalyst-test/
-run-data/
+crash-reports/
+
+# ── IDEs and launchers ─────────────────────────────────────────────
 .idea/
 *.iml
 *.ipr
@@ -15,10 +22,23 @@ run-data/
 .settings/
 .vscode/
 .hmcl/
+
+# ── OS files ───────────────────────────────────────────────────────
 .DS_Store
-crash-reports/
+Thumbs.db
+desktop.ini
+
+# ── Python (tools/) ────────────────────────────────────────────────
+__pycache__/
+*.pyc
+
+# ── Logs ───────────────────────────────────────────────────────────
 logs/
 *.log
-AGENTS.md
+
+# ── Local config, secrets and agent files ──────────────────────────
 local.properties
 secrets.properties
+AGENTS.md
+.claude/
+.superpowers/

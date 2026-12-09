@@ -8,6 +8,7 @@ import appeng.api.stacks.AEKey;
 import appeng.api.stacks.GenericStack;
 import appeng.blockentity.crafting.IMolecularAssemblerSupportedPattern;
 import io.github.langqi99.aeallpattern.AeAllPattern;
+import io.github.langqi99.aeallpattern.config.AeAllPatternCommonConfig;
 import io.github.langqi99.aeallpattern.recipe.RecipeIndexService;
 import io.github.langqi99.aeallpattern.registry.ModDataComponents;
 import io.github.langqi99.aeallpattern.registry.ModItems;
@@ -42,8 +43,6 @@ import net.minecraft.world.entity.player.Player;
 
 public final class AggregatePatternExpander {
     static final int MAX_SPLIT_ITEM_INPUTS = 4096;
-    private static final ResourceLocation CHEMICAL_KEY_TYPE =
-            new ResourceLocation("appmek", "chemical");
     static final TagKey<Item> PROCESSING_CATALYSTS = TagKey.create(
             Registries.ITEM, new ResourceLocation("aeallpattern", "processing_catalysts"));
 
@@ -51,12 +50,11 @@ public final class AggregatePatternExpander {
      * Expanding one child costs an encode+decode round trip through encoded pattern NBT, so a
      * large aggregate would otherwise re-do thousands of those on every provider refresh, for
      * every provider. Expanded details are immutable and shareable, so cache them server-wide
-     * keyed by everything the result can depend on. The cap is generous so multi-thousand
-     * recipe aggregates (e.g. 18k patterns) survive the whole session without eviction: an
-     * evicted aggregate would re-expand everything on the next terminal open and stall the
-     * server again.
+     * keyed by everything the result can depend on. The cap counts aggregates, not children,
+     * and comes from {@code aggregateExpansionCacheEntries} (read when a server's cache is
+     * created): an evicted aggregate would re-expand everything on the next terminal open, so
+     * bases with many aggregates (e.g. Crazy Pattern Providers) need it large.
      */
-    private static final int CACHE_MAX_ENTRIES = 256;
     private static final Map<MinecraftServer, LinkedHashMap<CacheKey, List<IPatternDetails>>> EXPANSION_CACHE =
             new WeakHashMap<>();
 
@@ -134,6 +132,17 @@ public final class AggregatePatternExpander {
         RECIPE_EXPANSION_CACHE.clear();
     }
 
+    /**
+     * Drops the server's pending scheduled expansions (without running their callbacks, which
+     * point at providers of the stopped world) and both expansion caches. Called on server stop
+     * so a singleplayer world reload does not keep the old world's providers reachable.
+     */
+    public static void clearServerState(MinecraftServer server) {
+        PENDING.remove(server);
+        EXPANSION_CACHE.remove(server);
+        RECIPE_EXPANSION_CACHE.remove(server);
+    }
+
     /** GameTest hook: forces the scheduled path to complete synchronously. */
     public static void setSynchronous(boolean value) {
         synchronousMode = value;
@@ -180,14 +189,20 @@ public final class AggregatePatternExpander {
                 AggregatePatternLibrary.get(server).find(ref.libraryId())
                         .map(AggregatePatternLibrary.Entry::contentHash).orElse("missing"),
                 recipes.size(), options.flags(), selectionHash);
-        Map<CacheKey, List<IPatternDetails>> cache =
-                EXPANSION_CACHE.computeIfAbsent(server, ignored -> new LinkedHashMap<>(16, 0.75F, true) {
-                    @Override
-                    protected boolean removeEldestEntry(Map.Entry<CacheKey, List<IPatternDetails>> eldest) {
-                        return size() > CACHE_MAX_ENTRIES;
-                    }
-                });
+        Map<CacheKey, List<IPatternDetails>> cache = expansionCache(server);
         return new ExpansionContext(ref, serverLevel, recipes, options, selection, key, cache);
+    }
+
+    private static Map<CacheKey, List<IPatternDetails>> expansionCache(MinecraftServer server) {
+        return EXPANSION_CACHE.computeIfAbsent(server, ignored -> {
+            int maxEntries = AeAllPatternCommonConfig.aggregateExpansionCacheEntries();
+            return new LinkedHashMap<>(16, 0.75F, true) {
+                @Override
+                protected boolean removeEldestEntry(Map.Entry<CacheKey, List<IPatternDetails>> eldest) {
+                    return size() > maxEntries;
+                }
+            };
+        });
     }
 
     /** One child expansion shared by both the synchronous and the scheduled path. */
@@ -266,16 +281,31 @@ public final class AggregatePatternExpander {
      */
     public static List<IPatternDetails> expandScheduled(
             ItemStack aggregateStack, Level level, Runnable onCompletion) {
+        return expandScheduledWithStatus(aggregateStack, level, onCompletion).children();
+    }
+
+    /**
+     * Children published right now plus whether they are the complete list.
+     *
+     * @param complete {@code false} while a cold expansion is still running; the callback then
+     *                 fires once the full list is cached
+     */
+    public record ScheduledExpansion(List<IPatternDetails> children, boolean complete) {
+    }
+
+    /** {@link #expandScheduled} that also reports whether the returned list is complete. */
+    public static ScheduledExpansion expandScheduledWithStatus(
+            ItemStack aggregateStack, Level level, Runnable onCompletion) {
         ExpansionContext context = resolveContext(aggregateStack, level);
         if (context == null) {
-            return List.of();
+            return new ScheduledExpansion(List.of(), true);
         }
         List<IPatternDetails> cached = context.cache().get(context.key());
         if (cached != null) {
-            return cached;
+            return new ScheduledExpansion(cached, true);
         }
         if (synchronousMode) {
-            return expand(aggregateStack, level);
+            return new ScheduledExpansion(expand(aggregateStack, level), true);
         }
 
         MinecraftServer server = context.level().getServer();
@@ -285,7 +315,7 @@ public final class AggregatePatternExpander {
                 if (onCompletion != null) {
                     job.completionCallbacks.add(onCompletion);
                 }
-                return List.copyOf(job.partial);
+                return new ScheduledExpansion(List.copyOf(job.partial), false);
             }
         }
         PendingExpansion job = new PendingExpansion(context);
@@ -293,7 +323,7 @@ public final class AggregatePatternExpander {
             job.completionCallbacks.add(onCompletion);
         }
         jobs.add(job);
-        return List.copyOf(job.partial);
+        return new ScheduledExpansion(List.copyOf(job.partial), false);
     }
 
     /** Advances every pending scheduled expansion within the per-tick budget. Server thread only. */
@@ -327,12 +357,7 @@ public final class AggregatePatternExpander {
             }
             if (job.cursor >= job.recipes.size()) {
                 List<IPatternDetails> frozen = List.copyOf(job.partial);
-                EXPANSION_CACHE.computeIfAbsent(server, ignored -> new LinkedHashMap<>(16, 0.75F, true) {
-                    @Override
-                    protected boolean removeEldestEntry(Map.Entry<CacheKey, List<IPatternDetails>> eldest) {
-                        return size() > CACHE_MAX_ENTRIES;
-                    }
-                }).put(job.key, frozen);
+                expansionCache(server).put(job.key, frozen);
                 iterator.remove();
                 AeAllPattern.LOGGER.info(
                         "Aggregate expansion completed: library={}, recipes={}, callbacks={}",
@@ -575,7 +600,7 @@ public final class AggregatePatternExpander {
         return slot.resolve(level).stream().allMatch(stack -> {
             AEKey key = stack.what();
             return options.removeInputFluids() && key instanceof AEFluidKey
-                    || options.removeInputChemicals() && isChemical(key)
+                    || options.removeInputChemicals() && isOtherGeneric(key)
                     || options.removeProcessingCatalysts()
                             && key instanceof AEItemKey itemKey
                             && itemKey.toStack().is(PROCESSING_CATALYSTS);
@@ -584,11 +609,11 @@ public final class AggregatePatternExpander {
 
     private static boolean removeOutput(AEKey key, AggregatePatternOptions options) {
         return options.removeOutputFluids() && key instanceof AEFluidKey
-                || options.removeOutputChemicals() && isChemical(key);
+                || options.removeOutputChemicals() && isOtherGeneric(key);
     }
 
-    private static boolean isChemical(AEKey key) {
-        return key.getType().getId().equals(CHEMICAL_KEY_TYPE);
+    private static boolean isOtherGeneric(AEKey key) {
+        return KeyCategory.of(key) == KeyCategory.OTHER_GENERIC;
     }
 
     /** Expands every item count n into exactly n independent unit inputs. */

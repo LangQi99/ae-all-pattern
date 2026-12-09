@@ -382,4 +382,177 @@ public final class ProviderCompatibilityGameTests {
             });
         } catch (ReflectiveOperationException e) { throw new IllegalStateException(e); }
     }
+
+    // --- Universal provider fallback (copy-logic hosts without a compat layer, N5) ---
+
+    private static final BlockPos FALLBACK_ENERGY = new BlockPos(1, 1, 1);
+
+    /** Aggregate with its own catalyst so parallel tests never replace each other's library entry. */
+    private static ItemStack fallbackAggregate(GameTestHelper helper, String name) {
+        var recipes = List.of(new AggregateRecipe(name + "-oak", id("minecraft:oak_planks"),
+                        AggregatePatternKind.CRAFTING,
+                        List.of(new GenericStack(AEItemKey.of(Items.OAK_LOG), 1)),
+                        List.of(new GenericStack(AEItemKey.of(Items.OAK_PLANKS), 4)), 1),
+                new AggregateRecipe(name + "-birch", id("minecraft:birch_planks"),
+                        AggregatePatternKind.CRAFTING,
+                        List.of(new GenericStack(AEItemKey.of(Items.BIRCH_LOG), 1)),
+                        List.of(new GenericStack(AEItemKey.of(Items.BIRCH_PLANKS), 4)), 1));
+        var server = helper.getLevel().getServer();
+        var ref = AggregatePatternLibrary.get(server).put(server,
+                id(AeAllPattern.MOD_ID + ":" + name), "block.aeallpattern." + name, recipes);
+        var stack = new ItemStack(ModItems.AGGREGATE_PATTERN.get());
+        ModDataComponents.setAggregatePattern(stack, ref);
+        return stack;
+    }
+
+    private static appeng.api.networking.IGridNode energyNode(GameTestHelper helper) {
+        var cell = helper.getLevel().getBlockEntity(helper.absolutePos(FALLBACK_ENERGY));
+        var node = cell instanceof appeng.me.helpers.IGridConnectedBlockEntity host ? host.getMainNode().getNode() : null;
+        helper.assertTrue(node != null && node.isActive(), "creative energy cell grid is not ready yet");
+        return node;
+    }
+
+    private static FakeCopyLogicProvider copyLogicHost(GameTestHelper helper, ItemStack aggregate, int offset) {
+        var provider = new FakeCopyLogicProvider(helper.getLevel());
+        provider.setPattern(aggregate);
+        provider.connect(helper.absolutePos(FALLBACK_ENERGY.above(offset)), energyNode(helper));
+        return provider;
+    }
+
+    private static boolean holdsMarker(List<IPatternDetails> patterns) {
+        return patterns.stream().anyMatch(AggregatePatternMarkerDetails.class::isInstance);
+    }
+
+    private static void assertChildrenPublished(GameTestHelper helper, FakeCopyLogicProvider provider) {
+        helper.assertTrue(provider != null, "copy-logic host was not set up");
+        var grid = provider.mainNode().getGrid();
+        helper.assertTrue(grid != null, "copy-logic host is not on a grid");
+        var crafting = grid.getCraftingService();
+        for (var output : List.of(Items.OAK_PLANKS, Items.BIRCH_PLANKS)) {
+            var patterns = crafting.getCraftingFor(AEItemKey.of(output));
+            helper.assertTrue(patterns.size() == 1,
+                    "expected exactly one published child for " + output + ", got " + patterns);
+            helper.assertTrue(patterns.stream().noneMatch(AggregatePatternMarkerDetails.class::isInstance),
+                    "grid still publishes the aggregate marker for " + output);
+        }
+        var own = provider.ownPatterns();
+        helper.assertTrue(own.size() == 2 && !holdsMarker(own),
+                "host list was not rewritten to the children: " + own);
+    }
+
+    @GameTest(batch = "provider_compat", template = "empty", timeoutTicks = 200)
+    public static void fallbackPublishesChildrenForCopyLogicProvider(GameTestHelper helper) {
+        helper.setBlock(FALLBACK_ENERGY, appeng.core.definitions.AEBlocks.CREATIVE_ENERGY_CELL.block());
+        FakeCopyLogicProvider[] provider = new FakeCopyLogicProvider[1];
+        helper.startSequence()
+                .thenWaitUntil(() -> energyNode(helper))
+                .thenExecute(() -> provider[0] = copyLogicHost(helper, fallbackAggregate(helper, "fallback_publish"), 1))
+                .thenWaitUntil(() -> assertChildrenPublished(helper, provider[0]))
+                .thenExecute(() -> {
+                    var crafting = provider[0].mainNode().getGrid().getCraftingService();
+                    for (var output : List.of(Items.OAK_PLANKS, Items.BIRCH_PLANKS)) {
+                        var child = crafting.getCraftingFor(AEItemKey.of(output)).iterator().next();
+                        // Real dispatch path: the host's own contains check must accept the child.
+                        helper.assertTrue(provider[0].pushPattern(child, new appeng.api.stacks.KeyCounter[0]),
+                                "copy-logic host refused a child published by the fallback: " + child);
+                    }
+                    helper.assertTrue(provider[0].patternInputs().contains(AEItemKey.of(Items.BIRCH_LOG)),
+                            "host patternInputs were not filled with the children's inputs");
+                    helper.assertTrue(!io.github.langqi99.aeallpattern.compat.CompatReport.snapshot().unsupportedHosts()
+                                    .contains(FakeCopyLogicProvider.class.getName()),
+                            "copy-logic host was reported as unsupported");
+                    provider[0].destroy();
+                    AeAllPattern.LOGGER.info("FALLBACK_PUBLISH_COPY_LOGIC_PASSED");
+                })
+                .thenSucceed();
+    }
+
+    @GameTest(batch = "provider_compat", template = "empty", timeoutTicks = 300)
+    public static void fallbackRefreshesOnceAfterColdExpansion(GameTestHelper helper) {
+        helper.setBlock(FALLBACK_ENERGY, appeng.core.definitions.AEBlocks.CREATIVE_ENERGY_CELL.block());
+        boolean previousMode = AggregatePatternExpander.isSynchronous();
+        FakeCopyLogicProvider[] hosts = new FakeCopyLogicProvider[2];
+        int[] baseline = new int[2];
+        Runnable restore = () -> AggregatePatternExpander.setSynchronous(previousMode);
+        // The batch already runs cold; set it explicitly so the test holds outside the batch too.
+        // Every step restores the previous mode on failure, the last one on success.
+        helper.startSequence()
+                .thenWaitUntil(() -> energyNode(helper))
+                .thenExecute(guarded(restore, () -> {
+                    AggregatePatternExpander.setSynchronous(false);
+                    hosts[0] = copyLogicHost(helper, fallbackAggregate(helper, "fallback_cold_refresh"), 1);
+                    var deselected = fallbackAggregate(helper, "fallback_cold_deselected");
+                    ModDataComponents.setAggregatePatternSelection(deselected, AggregatePatternSelection.NONE_ENABLED);
+                    hosts[1] = copyLogicHost(helper, deselected, 2);
+                    // Every mount of this tick happened synchronously; count refreshes from here.
+                    baseline[0] = hosts[0].availablePatternReads();
+                    baseline[1] = hosts[1].availablePatternReads();
+                    helper.assertTrue(holdsMarker(hosts[0].ownPatterns()),
+                            "cold expansion removed the marker before the completion refresh");
+                }))
+                .thenWaitUntil(() -> assertChildrenPublished(helper, hosts[0]))
+                .thenExecute(guarded(restore, () -> helper.assertTrue(
+                        hosts[0].availablePatternReads() - baseline[0] == 1,
+                        "expected exactly one refresh after the cold expansion, got "
+                                + (hosts[0].availablePatternReads() - baseline[0]))))
+                .thenIdle(100)
+                .thenExecute(guarded(restore, () -> {
+                    helper.assertTrue(hosts[0].availablePatternReads() - baseline[0] == 1,
+                            "completed aggregate kept refreshing its host");
+                    helper.assertTrue(hosts[1].availablePatternReads() == baseline[1],
+                            "fully deselected aggregate refreshed its host "
+                                    + (hosts[1].availablePatternReads() - baseline[1]) + " times");
+                    var crafting = hosts[1].mainNode().getGrid().getCraftingService();
+                    helper.assertTrue(!crafting.isCraftable(AEItemKey.of(Items.STONE)),
+                            "placeholder stand-in pattern reached the grid");
+                    // All children stay craftable after the refresh (D2: none lost).
+                    assertChildrenPublished(helper, hosts[0]);
+                    hosts[0].destroy();
+                    hosts[1].destroy();
+                    restore.run();
+                    AeAllPattern.LOGGER.info("FALLBACK_REFRESH_ONCE_PASSED");
+                }))
+                .thenSucceed();
+    }
+
+    @GameTest(batch = "provider_compat", template = "empty", timeoutTicks = 100)
+    public static void fallbackDisabledByConfigKeepsOldBehavior(GameTestHelper helper) {
+        helper.setBlock(FALLBACK_ENERGY, appeng.core.definitions.AEBlocks.CREATIVE_ENERGY_CELL.block());
+        helper.startSequence().thenWaitUntil(() -> energyNode(helper)).thenExecute(() -> {
+            var option = io.github.langqi99.aeallpattern.config.AeAllPatternCommonConfig.UNIVERSAL_PROVIDER_FALLBACK;
+            boolean previous = option.get();
+            FakeCopyLogicProvider provider;
+            // Mounting is synchronous, so the option is off only within this tick and never
+            // leaks into the other fallback tests of the batch.
+            option.set(false);
+            try {
+                provider = copyLogicHost(helper, fallbackAggregate(helper, "fallback_disabled"), 1);
+            } finally {
+                option.set(previous);
+            }
+            var crafting = provider.mainNode().getGrid().getCraftingService();
+            var published = crafting.getCraftingFor(AEItemKey.of(Items.OAK_PLANKS));
+            helper.assertTrue(published.size() == 1
+                            && published.iterator().next() instanceof AggregatePatternMarkerDetails,
+                    "disabled fallback must publish the single marker as before: " + published);
+            helper.assertTrue(!crafting.isCraftable(AEItemKey.of(Items.BIRCH_PLANKS)),
+                    "disabled fallback still published the other children");
+            helper.assertTrue(holdsMarker(provider.ownPatterns()) && provider.ownPatterns().size() == 1,
+                    "disabled fallback changed the host list: " + provider.ownPatterns());
+            provider.destroy();
+            AeAllPattern.LOGGER.info("FALLBACK_DISABLED_BY_CONFIG_PASSED");
+        }).thenSucceed();
+    }
+
+    /** Restores global test state when an assertion of a sequence step fails. */
+    private static Runnable guarded(Runnable restore, Runnable step) {
+        return () -> {
+            try {
+                step.run();
+            } catch (RuntimeException | Error failure) {
+                restore.run();
+                throw failure;
+            }
+        };
+    }
 }

@@ -6,6 +6,7 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
 import java.util.Objects;
+import java.util.concurrent.atomic.LongAdder;
 
 /** Stable identity used to diff virtual patterns across recipe reloads. */
 public record RecipeFingerprint(
@@ -25,7 +26,15 @@ public record RecipeFingerprint(
         }
     }
 
+    private static final LongAdder STABLE_KEY_COMPUTATIONS = new LongAdder();
+
+    /** Number of SHA-256 stable keys computed so far; lets tests prove hot paths do not re-hash. */
+    public static long stableKeyComputations() {
+        return STABLE_KEY_COMPUTATIONS.sum();
+    }
+
     public String stableKey() {
+        STABLE_KEY_COMPUTATIONS.increment();
         try {
             MessageDigest digest = MessageDigest.getInstance("SHA-256");
             updateField(digest, adapterId);

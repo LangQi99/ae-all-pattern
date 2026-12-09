@@ -7,6 +7,7 @@ import io.github.langqi99.aeallpattern.AeAllPattern;
 import io.github.langqi99.aeallpattern.aggregate.AggregatePatternMarkerDetails;
 import io.github.langqi99.aeallpattern.aggregate.AggregateProviderRefreshService;
 import io.github.langqi99.aeallpattern.aggregate.AggregateProviderExpansion;
+import io.github.langqi99.aeallpattern.compat.CompatLog;
 import io.github.langqi99.aeallpattern.util.Reflect;
 import java.util.List;
 import net.minecraft.world.level.Level;
@@ -66,7 +67,7 @@ public abstract class PigmeePatternProviderBlockEntityMixin {
                 AeAllPattern.LOGGER.debug("Pigmee pattern provider: scheduled aggregate expansion pending");
             }
         } catch (RuntimeException error) {
-            AeAllPattern.LOGGER.debug("Could not expand aggregate patterns for a pigmee provider", error);
+            CompatLog.warnOnce(getClass(), "Could not expand aggregate patterns for a pigmee provider", error);
         }
     }
 
@@ -79,7 +80,7 @@ public abstract class PigmeePatternProviderBlockEntityMixin {
             method.setAccessible(true);
             method.invoke(this);
         } catch (ReflectiveOperationException | RuntimeException error) {
-            AeAllPattern.LOGGER.debug("Could not re-run pigmee pattern provider updatePatterns", error);
+            CompatLog.warnOnce(getClass(), "Could not re-run pigmee pattern provider updatePatterns", error);
         } finally {
             aeallpattern$rerunning = false;
         }

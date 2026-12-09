@@ -38,6 +38,11 @@ public final class ClientEvents {
             MinecraftForge.EVENT_BUS.addListener(ClientJeiAggregateScanner::onClientTick);
             MinecraftForge.EVENT_BUS.addListener(AggregateStartupRefreshService::onClientTick);
         }
+        if (ModList.get().isLoaded("emi") && ModList.get().isLoaded("toomanyrecipeviewers")) {
+            // Only scanned with EMI + TooManyRecipeViewers; the guard keeps EMI classes unloaded otherwise.
+            MinecraftForge.EVENT_BUS.addListener(
+                    io.github.langqi99.aeallpattern.compat.emi.EmiAggregateScanner::onClientTick);
+        }
         if (Boolean.getBoolean("aeallpattern.clientSmokeTest")) {
             MinecraftForge.EVENT_BUS.addListener(ClientEvents::runClientSmokeTest);
         }

@@ -40,6 +40,13 @@ public final class AggregateProviderRefreshService {
         }
     }
 
+    /** Forgets the server's tracked providers and pending refreshes; called on server stop. */
+    public static synchronized void clearServerState(MinecraftServer server) {
+        PROVIDERS.remove(server);
+        PENDING.remove(server);
+        REFRESHED.remove(server);
+    }
+
     /** Schedules every tracked provider to observe a replaced aggregate library entry. */
     public static synchronized void requestRefresh(MinecraftServer server) {
         PENDING.put(server, RecipeIndexService.generation());

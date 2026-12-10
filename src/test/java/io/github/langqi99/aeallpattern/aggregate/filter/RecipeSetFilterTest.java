@@ -295,9 +295,12 @@ class RecipeSetFilterTest {
     @Test
     @SuppressWarnings("unchecked")
     void reversiblePairRemovedBeforeCycleCount() {
-        var r = analyze(BOTH, edge("1", "x", "y"), edge("2", "y", "x"), edge("3", "y", "z"));
+        // x->y->z->x is a 3-key cycle only while the reversible pair x<->y is still present.
+        var r = analyze(BOTH, edge("1", "x", "y"), edge("2", "y", "x"), edge("3", "y", "z"), edge("4", "z", "x"));
         assertEquals(ExclusionReason.REVERSIBLE, r.reason("1"));
+        assertEquals(ExclusionReason.REVERSIBLE, r.reason("2"));
         assertEquals(0, r.cycleGroups());
+        assertEquals(0, r.recipesInCycles());
     }
 
     @Test

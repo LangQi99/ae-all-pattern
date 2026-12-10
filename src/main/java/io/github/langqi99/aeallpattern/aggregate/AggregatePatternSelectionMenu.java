@@ -31,6 +31,7 @@ public final class AggregatePatternSelectionMenu extends AbstractContainerMenu {
     public static final int SELECT_ALL = -1;
     public static final int DESELECT_ALL = -2;
     private static final int OPTION_BUTTON_BASE = -100;
+    private static final int OPTION_FLAG_MASK = (1 << AggregatePatternOptions.FLAG_BITS) - 1;
 
     /** The default logical page is 1024; transport splits it into smaller safe packets. */
     public static final int DEFAULT_UI_PAGE_SIZE = 1024;
@@ -88,12 +89,26 @@ public final class AggregatePatternSelectionMenu extends AbstractContainerMenu {
         addDataSlot(new DataSlot() {
             @Override
             public int get() {
-                return inventory.player.level().isClientSide() ? optionFlags : currentOptions().flags();
+                return IntDataSlots.low(
+                        inventory.player.level().isClientSide() ? optionFlags : currentOptions().flags());
             }
 
             @Override
             public void set(int value) {
-                optionFlags = value & 16383;
+                optionFlags = IntDataSlots.join(value, IntDataSlots.high(optionFlags)) & OPTION_FLAG_MASK;
+            }
+        });
+        // Upper half of the option flags; values travel as shorts, so one slot cannot hold all bits.
+        addDataSlot(new DataSlot() {
+            @Override
+            public int get() {
+                return IntDataSlots.high(
+                        inventory.player.level().isClientSide() ? optionFlags : currentOptions().flags());
+            }
+
+            @Override
+            public void set(int value) {
+                optionFlags = IntDataSlots.join(IntDataSlots.low(optionFlags), value) & OPTION_FLAG_MASK;
             }
         });
     }
@@ -234,7 +249,7 @@ public final class AggregatePatternSelectionMenu extends AbstractContainerMenu {
     public boolean clickMenuButton(@NotNull Player player, int id) {
         int optionIndex = OPTION_BUTTON_BASE - id;
         if (optionIndex >= AggregatePatternConfigMenu.TOGGLE_SPLIT_SAME_ITEMS
-                && optionIndex <= AggregatePatternConfigMenu.TOGGLE_IGNORE_INPUT_COMPONENTS) {
+                && optionIndex <= AggregatePatternConfigMenu.TOGGLE_SKIP_HIDDEN_RECIPES) {
             return toggleOption(player, optionIndex);
         }
 
@@ -337,13 +352,14 @@ public final class AggregatePatternSelectionMenu extends AbstractContainerMenu {
         if (!isSelectable(stack)) {
             return false;
         }
-        int mask = 1 << optionIndex;
         if (player.level().isClientSide()) {
-            optionFlags ^= mask;
+            optionFlags = AggregatePatternConfigMenu.applyOptionButton(
+                    AggregatePatternOptions.fromFlags(optionFlags), optionIndex).flags();
             return true;
         }
-        optionFlags = options(stack).flags() ^ mask;
-        ModDataComponents.setAggregatePatternOptions(stack, AggregatePatternOptions.fromFlags(optionFlags));
+        AggregatePatternOptions updated = AggregatePatternConfigMenu.applyOptionButton(options(stack), optionIndex);
+        optionFlags = updated.flags();
+        ModDataComponents.setAggregatePatternOptions(stack, updated);
         player.getInventory().setChanged();
         broadcastChanges();
         return true;

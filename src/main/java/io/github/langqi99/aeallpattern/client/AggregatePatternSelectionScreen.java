@@ -19,6 +19,7 @@ import java.util.Map;
 import java.util.UUID;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
@@ -36,7 +37,7 @@ public final class AggregatePatternSelectionScreen extends AbstractContainerScre
     private static final int DEFAULT_COLUMNS = 11;
     private static final int MIN_COLUMNS = 8;
     private static final int MAX_COLUMNS = 12;
-    private static final int MIN_VISIBLE_ROWS = 4;
+    private static final int MIN_VISIBLE_ROWS = 5;
     private static final int MAX_VISIBLE_ROWS = 6;
     private static final float SCREEN_WIDTH_RATIO = 0.55F;
     private static final float SCREEN_HEIGHT_RATIO = 0.80F;
@@ -84,6 +85,7 @@ public final class AggregatePatternSelectionScreen extends AbstractContainerScre
     private EditBox searchBox;
     private int searchFieldWidth;
     private final List<AggregateConfigOptionButton> optionButtons = new ArrayList<>();
+    private final List<AbstractWidget> settingsWidgets = new ArrayList<>();
     private final List<AggregateSearchModeButton> searchModeButtons = new ArrayList<>();
     private AggregateSearchMode searchMode = AggregateSearchMode.OUTPUTS;
     private boolean settingsPage = true;
@@ -118,6 +120,7 @@ public final class AggregatePatternSelectionScreen extends AbstractContainerScre
         updateAdaptiveDimensions();
         super.init();
         optionButtons.clear();
+        settingsWidgets.clear();
         searchModeButtons.clear();
         // A resize can change the column count; keep the first visible recipe near the top.
         scrollRow = SelectionGridScroll.rowForEntry(firstVisibleEntry, columns);
@@ -292,6 +295,28 @@ public final class AggregatePatternSelectionScreen extends AbstractContainerScre
                 "gui.aeallpattern.aggregate_config.ignore_input_nbt.tooltip",
                 () -> menu.getOptions().ignoreInputComponents(),
                 AggregatePatternConfigMenu.TOGGLE_IGNORE_INPUT_COMPONENTS);
+        addReversibleButton(12, 161, optionWidth);
+        addOption(rightX, 161, optionWidth,
+                "gui.aeallpattern.aggregate_config.merge_duplicate_recipes",
+                "gui.aeallpattern.aggregate_config.merge_duplicate_recipes.tooltip",
+                () -> menu.getOptions().recipeFilters().mergeDuplicates(),
+                AggregatePatternConfigMenu.TOGGLE_MERGE_DUPLICATE_RECIPES);
+        addOption(12, 179, optionWidth,
+                "gui.aeallpattern.aggregate_config.skip_hidden_recipes",
+                "gui.aeallpattern.aggregate_config.skip_hidden_recipes.tooltip",
+                () -> menu.getOptions().recipeFilters().skipHidden(),
+                AggregatePatternConfigMenu.TOGGLE_SKIP_HIDDEN_RECIPES);
+    }
+
+    private void addReversibleButton(int x, int y, int width) {
+        settingsWidgets.add(addRenderableWidget(new AggregateConfigStepButton(
+                leftPos + x, topPos + y, width,
+                () -> Component.translatable("gui.aeallpattern.aggregate_config.reversible_recipes")
+                        .append(": ").append(Component.translatable(AggregatePatternConfigScreen.reversibleKey(
+                                menu.getOptions().recipeFilters().reversible()))),
+                Component.translatable("gui.aeallpattern.aggregate_config.reversible_recipes.tooltip"),
+                () -> toggleOption(AggregatePatternConfigMenu.CYCLE_REVERSIBLE_RECIPES),
+                () -> toggleOption(AggregatePatternConfigMenu.CYCLE_REVERSIBLE_RECIPES))));
     }
 
     /** Uses a bounded share of the screen instead of growing to nearly full-screen. */
@@ -360,6 +385,7 @@ public final class AggregatePatternSelectionScreen extends AbstractContainerScre
             nextPageButton.visible = !settingsPage && resultPageCount > 1;
         }
         optionButtons.forEach(button -> button.visible = settingsPage);
+        settingsWidgets.forEach(widget -> widget.visible = settingsPage);
         searchModeButtons.forEach(button -> button.visible = !settingsPage);
     }
 

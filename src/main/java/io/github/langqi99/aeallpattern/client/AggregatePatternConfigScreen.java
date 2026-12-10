@@ -2,6 +2,7 @@ package io.github.langqi99.aeallpattern.client;
 
 import io.github.langqi99.aeallpattern.aggregate.AggregatePatternConfigMenu;
 import io.github.langqi99.aeallpattern.aggregate.AggregatePatternRef;
+import io.github.langqi99.aeallpattern.aggregate.filter.ReversibleMode;
 import io.github.langqi99.aeallpattern.registry.ModDataComponents;
 import io.github.langqi99.aeallpattern.registry.ModItems;
 import net.minecraft.client.gui.GuiGraphics;
@@ -19,7 +20,7 @@ public final class AggregatePatternConfigScreen extends AbstractContainerScreen<
             Component title) {
         super(menu, inventory, title);
         imageWidth = 354;
-        imageHeight = menu.isLinkerConfiguration() ? 226 : 186;
+        imageHeight = menu.isLinkerConfiguration() ? 226 : 222;
         titleLabelX = 34;
         titleLabelY = 10;
     }
@@ -120,6 +121,34 @@ public final class AggregatePatternConfigScreen extends AbstractContainerScreen<
                 "gui.aeallpattern.aggregate_config.ignore_input_nbt.tooltip",
                 () -> menu.getOptions().ignoreInputComponents(),
                 AggregatePatternConfigMenu.TOGGLE_IGNORE_INPUT_COMPONENTS);
+        if (menu.isLinkerConfiguration()) {
+            return;
+        }
+        addRenderableWidget(new AggregateConfigStepButton(
+                leftPos + 12, topPos + 164, 164,
+                () -> Component.translatable("gui.aeallpattern.aggregate_config.reversible_recipes")
+                        .append(": ").append(Component.translatable(reversibleKey(menu.getOptions().recipeFilters().reversible()))),
+                Component.translatable("gui.aeallpattern.aggregate_config.reversible_recipes.tooltip"),
+                () -> toggle(AggregatePatternConfigMenu.CYCLE_REVERSIBLE_RECIPES),
+                () -> toggle(AggregatePatternConfigMenu.CYCLE_REVERSIBLE_RECIPES)));
+        addOption(178, 164, 164,
+                "gui.aeallpattern.aggregate_config.merge_duplicate_recipes",
+                "gui.aeallpattern.aggregate_config.merge_duplicate_recipes.tooltip",
+                () -> menu.getOptions().recipeFilters().mergeDuplicates(),
+                AggregatePatternConfigMenu.TOGGLE_MERGE_DUPLICATE_RECIPES);
+        addOption(12, 182, 164,
+                "gui.aeallpattern.aggregate_config.skip_hidden_recipes",
+                "gui.aeallpattern.aggregate_config.skip_hidden_recipes.tooltip",
+                () -> menu.getOptions().recipeFilters().skipHidden(),
+                AggregatePatternConfigMenu.TOGGLE_SKIP_HIDDEN_RECIPES);
+    }
+
+    static String reversibleKey(ReversibleMode mode) {
+        return switch (mode) {
+            case OFF -> "gui.aeallpattern.aggregate_config.off";
+            case KEEP_COMPRESSING -> "gui.aeallpattern.aggregate_config.keep_compressing";
+            case DROP_BOTH -> "gui.aeallpattern.aggregate_config.drop_both";
+        };
     }
 
     private void addOption(

@@ -126,6 +126,13 @@ list (item/fluid key + amount, in order, same probabilistic mask) and the same i
 order-insensitive multiset for processing kinds). Only the recipe ID differs. Keep one
 representative: the one with the smallest recipe ID (deterministic), exclude the rest.
 
+*Limitation as built:* the implemented duplicate key (`RecipeSetFilter.duplicateKey`, built
+from `PatternShapes.of`) has no `kind` and no probabilistic output mask. A crafting and a
+processing recipe never collide (the ordered-slots flag is part of the key), but crafting,
+stonecutting and smithing recipes with identical slots and outputs can, and two processing
+recipes that differ only in which outputs are probabilistic count as duplicates. Children whose input amount
+overflows a `long` are left out of the analysis and always kept.
+
 **Reversible pairs.** Only single-output, single-input-key recipes qualify: recipe A turns
 `a × X` into `b × Y`, recipe B turns `c × Y` into `d × X`, `X != Y`, and the conversion is
 an exact inverse: running A and then B returns exactly the starting amount, i.e.
@@ -205,7 +212,7 @@ player's case is covered (Claude's call).
   3-cycle counted not removed, determinism of the kept duplicate, 100k-recipe timing bound.
 - Expansion GameTest: pattern with a pair + duplicate, rule off → all published; rule on →
   excluded ones not published; flip rule → cache invalidated, published set changes.
-- Linker GameTest: excluded recipes are not offered by the linker provider.
+- Linker GameTest: moved to the Linker PR (the Linker is out of scope here, see section 3).
 - Codec round trip: old options without `recipe_filters` decode to all off; new options
   survive NBT and network round trips.
 

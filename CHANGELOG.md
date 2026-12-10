@@ -4,6 +4,7 @@
 
 - Restore Aggregate Pattern recipes in ME Packaging Providers after a restart or chunk reload, and update loaded providers when a catalog is replaced.
 - World-entry rescans now use the same workstation mapping as a first scan, and keep the saved catalog when the recipe viewer cannot find or read the machine's recipes.
+- ExtendedAE Plus Smart Doubling now scales All Pattern aggregate children, so a request such as 64 can be planned as 1 x 64 instead of 64 x 1.
 
 ## 0.2.8-beta.1 - 2026-10-28
 

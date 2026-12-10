@@ -880,6 +880,30 @@ public final class CoreGameTests {
     }
 
     @GameTest(template = "empty", timeoutTicks = 40)
+    public static void hiddenFlagSurvivesCodec(GameTestHelper helper) {
+        AggregateRecipe base = new AggregateRecipe(
+                "hidden-flag-codec",
+                new ResourceLocation("aeallpattern", "hidden_flag_codec"),
+                List.of(stack(Items.COBBLESTONE, 1)),
+                List.of(stack(Items.DIAMOND, 1)),
+                1);
+        var ops = com.mojang.serialization.JsonOps.INSTANCE;
+        com.google.gson.JsonElement plain = AggregateRecipe.CODEC.encodeStart(ops, base).result().orElseThrow();
+        helper.assertTrue(!plain.getAsJsonObject().has("hidden_ingredients"), "default flag was written");
+        helper.assertFalse(AggregateRecipe.CODEC.parse(ops, plain).result().orElseThrow().hiddenIngredients(),
+                "old data without the field is not false");
+        AggregateRecipe hidden = base.withHiddenIngredients(true);
+        com.google.gson.JsonElement json = AggregateRecipe.CODEC.encodeStart(ops, hidden).result().orElseThrow();
+        helper.assertTrue(AggregateRecipe.CODEC.parse(ops, json).result().orElseThrow().hiddenIngredients(),
+                "hidden flag lost in codec round trip");
+        var buffer = new net.minecraft.network.FriendlyByteBuf(io.netty.buffer.Unpooled.buffer());
+        AggregateRecipe.STREAM_CODEC.encode(buffer, hidden);
+        helper.assertTrue(AggregateRecipe.STREAM_CODEC.decode(buffer).hiddenIngredients(),
+                "hidden flag lost in stream codec round trip");
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 40)
     public static void ignoreInputNbtPreservesAlternativesSplittingAndFluids(GameTestHelper helper) {
         ItemStack named = new ItemStack(Items.DIAMOND);
         named.setHoverName(Component.literal("NBT variant"));

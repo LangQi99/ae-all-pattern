@@ -614,6 +614,7 @@ public final class ClientJeiAggregateScanner {
             var slots = layout.getRecipeSlotsView();
             List<AggregateInputSlot> inputSlots = new ArrayList<>();
             List<Boolean> completeInputEvidence = new ArrayList<>();
+            List<List<Boolean>> inputHidden = new ArrayList<>();
             boolean valid = true;
             List<IRecipeSlotView> inputViews = slots.getSlotViews(RecipeIngredientRole.INPUT);
             int alternativesPerSlot = Math.min(
@@ -626,6 +627,7 @@ public final class ClientJeiAggregateScanner {
                         && isMasterfulPowerSlot(slot)) continue;
                 Optional<AggregateInputSlot> input = chooseInputSlot(slot, alternativesPerSlot);
                 if (input.isPresent()) {
+                    inputHidden.add(hiddenFlags(slot));
                     inputSlots.add(input.orElseThrow());
                     completeInputEvidence.add(input.orElseThrow().itemTag().isEmpty()
                             && slot.getAllIngredients().count() == input.orElseThrow().alternatives().size());
@@ -640,6 +642,12 @@ public final class ClientJeiAggregateScanner {
                     .limit(AggregateRecipe.MAX_OUTPUTS)
                     .toList();
             List<GenericStack> outputs = scannedOutputs.stream().map(ScannedOutput::stack).toList();
+            List<Boolean> outputHidden = slots.getSlotViews(RecipeIngredientRole.OUTPUT).stream()
+                    .map(slot -> {
+                        List<Boolean> flags = hiddenFlags(slot);
+                        return !flags.isEmpty() && flags.stream().allMatch(Boolean::booleanValue);
+                    }).toList();
+            boolean hidden = JeiHiddenIngredients.isHidden(inputHidden, outputHidden);
             if (kind == AggregatePatternKind.PROCESSING) {
                 // Only per-recipe slot declarations; category/workstation icons are not inputs.
                 List<AggregateInputSlot> catalystSlots = slots.getSlotViews(RecipeIngredientRole.CATALYST).stream()
@@ -683,8 +691,14 @@ public final class ClientJeiAggregateScanner {
                         inputSlots,
                         outputs,
                         probabilisticOutputMask(scannedOutputs),
-                        200));
+                        200).withHiddenIngredients(hidden));
             }
+        }
+
+        /** JEI hidden state of every ingredient displayed in the slot (true = hidden). */
+        private List<Boolean> hiddenFlags(IRecipeSlotView slot) {
+            var visibility = runtime.getJeiHelpers().getIngredientVisibility();
+            return slot.getAllIngredients().map(ingredient -> !visibility.isIngredientVisible(ingredient)).toList();
         }
     }
 

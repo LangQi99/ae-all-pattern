@@ -144,4 +144,110 @@ class RecipeSetFilterTest {
         assertNull(r.reason("p2"));
         assertEquals(0, r.mergedDuplicates());
     }
+
+    private static final RecipeSetFilterSettings KEEP =
+            new RecipeSetFilterSettings(ReversibleMode.KEEP_COMPRESSING, false, false);
+    private static final RecipeSetFilterSettings BOTH =
+            new RecipeSetFilterSettings(ReversibleMode.DROP_BOTH, false, false);
+
+    /** {@code slots} slots of {@code slotAmount} of {@code from}, producing {@code outAmount} of {@code to}. */
+    private static RecipeShape<String> conv(
+            String id, String from, String to, int slots, long slotAmount, long outAmount) {
+        List<RecipeShape.Slot<String>> inputs = new java.util.ArrayList<>();
+        for (int i = 0; i < slots; i++) {
+            inputs.add(in(from, slotAmount));
+        }
+        return shape(id, "r:" + id, false, false, inputs, List.of(out(to, outAmount)));
+    }
+
+    private static RecipeShape<String> comp(String id, int slots) {
+        return conv(id, "x", "y", slots, 1, 1);
+    }
+
+    private static RecipeShape<String> decomp(String id, long in, long outAmount) {
+        return conv(id, "y", "x", 1, in, outAmount);
+    }
+
+    @SafeVarargs
+    private static RecipeSetFilterResult analyze(RecipeSetFilterSettings s, RecipeShape<String>... recipes) {
+        return RecipeSetFilter.analyze(List.of(recipes), s);
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void nineSlotCompressionPairDetected() {
+        var r = analyze(KEEP, comp("c", 9), decomp("d", 1, 9));
+        assertEquals(ExclusionReason.REVERSIBLE, r.reason("d"));
+        assertNull(r.reason("c"));
+        assertEquals(1, r.reversiblePairs());
+        assertEquals(1, r.droppedReversible());
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void dropBothRemovesBoth() {
+        var r = analyze(BOTH, comp("c", 9), decomp("d", 1, 9));
+        assertEquals(ExclusionReason.REVERSIBLE, r.reason("c"));
+        assertEquals(ExclusionReason.REVERSIBLE, r.reason("d"));
+        assertEquals(1, r.reversiblePairs());
+        assertEquals(2, r.droppedReversible());
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void proportionalAmountsCount() {
+        var r = analyze(KEEP, conv("c", "x", "y", 1, 18, 2), decomp("d", 1, 9));
+        assertEquals(1, r.reversiblePairs());
+        assertEquals(ExclusionReason.REVERSIBLE, r.reason("d"));
+        assertNull(r.reason("c"));
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void nonInverseAmountsIgnored() {
+        var r = analyze(KEEP, comp("c", 9), decomp("d", 1, 4));
+        assertEquals(0, r.reversiblePairs());
+        assertTrue(r.excluded().isEmpty());
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void oneToOneKeptButCountedUnderKeepCompressing() {
+        var keep = analyze(KEEP, comp("c", 1), decomp("d", 1, 1));
+        assertTrue(keep.excluded().isEmpty());
+        assertEquals(1, keep.reversiblePairs());
+        assertEquals(0, keep.droppedReversible());
+        var both = analyze(BOTH, comp("c", 1), decomp("d", 1, 1));
+        assertEquals(ExclusionReason.REVERSIBLE, both.reason("c"));
+        assertEquals(ExclusionReason.REVERSIBLE, both.reason("d"));
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void tagSlotDoesNotQualify() {
+        var tag = shape("c", "r:c", false, false,
+                List.of(new RecipeShape.Slot<>(set("x", "x2"), 9)), List.of(out("y", 1)));
+        var r = analyze(KEEP, tag, decomp("d", 1, 9));
+        assertEquals(0, r.reversiblePairs());
+        assertTrue(r.excluded().isEmpty());
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void offModeExcludesNothing() {
+        var r = analyze(new RecipeSetFilterSettings(ReversibleMode.OFF, true, false),
+                comp("c", 9), decomp("d", 1, 9));
+        assertTrue(r.excluded().isEmpty());
+        assertEquals(0, r.reversiblePairs());
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void recipeInSeveralPairsExcludedOnce() {
+        var r = analyze(KEEP, comp("c", 9), decomp("d1", 1, 9), decomp("d2", 1, 9));
+        assertEquals(2, r.reversiblePairs());
+        assertEquals(2, r.droppedReversible());
+        var b = analyze(BOTH, comp("c", 9), decomp("d1", 1, 9), decomp("d2", 1, 9));
+        assertEquals(3, b.droppedReversible());
+    }
 }

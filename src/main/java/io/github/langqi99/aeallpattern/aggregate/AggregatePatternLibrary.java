@@ -292,6 +292,9 @@ public final class AggregatePatternLibrary extends SavedData {
                 raw.putString("Kind", recipe.kind().serializedName());
                 raw.putInt("ProcessingTicks", recipe.processingTicks());
                 raw.putInt("ProbabilisticOutputMask", recipe.probabilisticOutputMask());
+                if (recipe.hiddenIngredients()) {
+                    raw.putBoolean("HiddenIngredients", true);
+                }
                 ListTag inputs = new ListTag();
                 recipe.inputs().forEach(stack -> inputs.add(GenericStack.writeTag(stack)));
                 raw.put("GenericInputs", inputs);
@@ -330,7 +333,8 @@ public final class AggregatePatternLibrary extends SavedData {
                             AggregatePatternKind.fromName(raw.getString("Kind")),
                             inputs, inputSlots, outputs,
                             raw.getInt("ProbabilisticOutputMask"),
-                            raw.getInt("ProcessingTicks")));
+                            raw.getInt("ProcessingTicks"),
+                            raw.getBoolean("HiddenIngredients")));
                 } catch (RuntimeException error) {
                     AeAllPattern.LOGGER.warn("Skipping unreadable aggregate recipe page entry", error);
                 }

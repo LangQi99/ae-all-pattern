@@ -19,6 +19,13 @@ class AggregateRecipeHiddenTest {
     }
 
     @Test
+    void slotFullyHiddenRequiresNonEmptyAllHidden() {
+        assertTrue(JeiHiddenIngredients.slotFullyHidden(List.of(true, true)));
+        assertFalse(JeiHiddenIngredients.slotFullyHidden(List.of(true, false)));
+        assertFalse(JeiHiddenIngredients.slotFullyHidden(List.of()));
+    }
+
+    @Test
     void hiddenOutputIsHidden() {
         assertTrue(JeiHiddenIngredients.isHidden(List.of(List.of(false)), List.of(true)));
     }

@@ -880,6 +880,43 @@ public final class CoreGameTests {
     }
 
     @GameTest(template = "empty", timeoutTicks = 40)
+    public static void hiddenFlagSurvivesLibraryPageRoundTrip(GameTestHelper helper) {
+        AggregateRecipe plain = new AggregateRecipe(
+                "hidden-flag-page-plain",
+                new ResourceLocation("aeallpattern", "hidden_flag_page_plain"),
+                List.of(stack(Items.COBBLESTONE, 1)),
+                List.of(stack(Items.DIAMOND, 1)),
+                1);
+        AggregateRecipe hidden = new AggregateRecipe(
+                "hidden-flag-page-hidden",
+                new ResourceLocation("aeallpattern", "hidden_flag_page_hidden"),
+                List.of(stack(Items.COBBLESTONE, 1)),
+                List.of(stack(Items.DIAMOND, 1)),
+                1).withHiddenIngredients(true);
+        try {
+            Class<?> pageType = Class.forName(AggregatePatternLibrary.class.getName() + "$Page");
+            var constructor = pageType.getDeclaredConstructor(List.class);
+            constructor.setAccessible(true);
+            Object page = constructor.newInstance(List.of(plain, hidden));
+            var save = pageType.getDeclaredMethod("save", net.minecraft.nbt.CompoundTag.class);
+            save.setAccessible(true);
+            var data = (net.minecraft.nbt.CompoundTag) save.invoke(page, new net.minecraft.nbt.CompoundTag());
+            var load = pageType.getDeclaredMethod("load", net.minecraft.nbt.CompoundTag.class);
+            load.setAccessible(true);
+            Object loaded = load.invoke(null, data);
+            var recipes = pageType.getDeclaredMethod("recipes");
+            recipes.setAccessible(true);
+            List<?> restored = (List<?>) recipes.invoke(loaded);
+            helper.assertTrue(restored.equals(List.of(plain, hidden)), "library page lost the hidden flag");
+            helper.assertTrue(((AggregateRecipe) restored.get(1)).hiddenIngredients(), "hidden flag not restored");
+            helper.assertFalse(((AggregateRecipe) restored.get(0)).hiddenIngredients(), "plain recipe became hidden");
+        } catch (ReflectiveOperationException error) {
+            throw new IllegalStateException("hidden flag page roundtrip failed", error);
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 40)
     public static void hiddenFlagSurvivesCodec(GameTestHelper helper) {
         AggregateRecipe base = new AggregateRecipe(
                 "hidden-flag-codec",

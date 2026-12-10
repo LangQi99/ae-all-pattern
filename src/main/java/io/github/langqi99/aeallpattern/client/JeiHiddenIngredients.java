@@ -17,6 +17,11 @@ public final class JeiHiddenIngredients {
             return true;
         }
         return inputSlotAlternativesHidden.stream()
-                .anyMatch(slot -> !slot.isEmpty() && slot.stream().allMatch(Boolean::booleanValue));
+                .anyMatch(JeiHiddenIngredients::slotFullyHidden);
+    }
+
+    /** True if the slot shows at least one ingredient and every shown ingredient is hidden. */
+    public static boolean slotFullyHidden(List<Boolean> alternativesHidden) {
+        return !alternativesHidden.isEmpty() && alternativesHidden.stream().allMatch(Boolean::booleanValue);
     }
 }

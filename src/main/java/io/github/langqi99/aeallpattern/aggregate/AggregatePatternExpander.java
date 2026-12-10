@@ -527,7 +527,7 @@ public final class AggregatePatternExpander {
         return new AggregateRecipe(
                 recipe.patternId(), recipe.recipeId(), recipe.kind(),
                 recipe.inputs(), recipe.inputSlots(), outputs,
-                probabilisticOutputMask, recipe.processingTicks());
+                probabilisticOutputMask, recipe.processingTicks(), recipe.hiddenIngredients());
     }
 
     /**

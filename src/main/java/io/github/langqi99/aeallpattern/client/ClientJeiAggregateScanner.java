@@ -643,10 +643,7 @@ public final class ClientJeiAggregateScanner {
                     .toList();
             List<GenericStack> outputs = scannedOutputs.stream().map(ScannedOutput::stack).toList();
             List<Boolean> outputHidden = slots.getSlotViews(RecipeIngredientRole.OUTPUT).stream()
-                    .map(slot -> {
-                        List<Boolean> flags = hiddenFlags(slot);
-                        return !flags.isEmpty() && flags.stream().allMatch(Boolean::booleanValue);
-                    }).toList();
+                    .map(slot -> JeiHiddenIngredients.slotFullyHidden(hiddenFlags(slot))).toList();
             boolean hidden = JeiHiddenIngredients.isHidden(inputHidden, outputHidden);
             if (kind == AggregatePatternKind.PROCESSING) {
                 // Only per-recipe slot declarations; category/workstation icons are not inputs.

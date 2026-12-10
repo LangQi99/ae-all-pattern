@@ -157,15 +157,16 @@ excluded.
   the next PR, run over all bindings of one linker together (so pairs split across two
   machines are caught), with its own cache and a three-state button in its settings menu.
   The analysis class must therefore not assume a single machine or a single pattern.
-- **Packaged crafting adapter** (`PackagedCraftingAdapter`): its specialized path rebuilds
-  recipes from the recipe manager and ignores pattern options today. The rules apply only
-  where the pattern options already apply (the processing path), consistent with the
-  existing switches (Claude's call).
+- **Packaged crafting adapter** (`PackagedCraftingAdapter`): a binding (Linker-side) path;
+  it gets the rules together with the Linker in the next PR (Claude's call, follows the
+  player's Linker decision).
 
 ### 4. Hidden items
 
-The client marks recipes during the JEI scan: a recipe gets the mark when any input
-alternative or output is hidden in JEI (`IIngredientManager` / visibility API of the JEI
+The client marks recipes during the JEI scan: a recipe gets the mark when any output is
+hidden in JEI, or when an input slot has *all* of its alternatives hidden (a tag slot such
+as `#forge:ingots/copper` that also lists a hidden non-preferred copper ingot does not
+count, otherwise every tag recipe of a unified material would be skipped) (`IIngredientManager` / visibility API of the JEI
 runtime; the scanner already has the runtime). The mark is a new optional field on
 `AggregateRecipe` (`hidden_ingredients`, default false; codec + stream codec). The rule
 `skipHiddenItems` excludes marked recipes.

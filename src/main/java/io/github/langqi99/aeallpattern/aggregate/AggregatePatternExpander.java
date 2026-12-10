@@ -319,7 +319,11 @@ public final class AggregatePatternExpander {
         }
         List<RecipeShape<AEKey>> shapes = new ArrayList<>(children.size());
         for (int index = 0; index < children.size(); index++) {
-            shapes.add(PatternShapes.of(sources.get(index), children.get(index)));
+            // Unanalysable children (overflowing amounts) stay out of the analysis and are kept.
+            RecipeShape<AEKey> shape = PatternShapes.of(sources.get(index), children.get(index));
+            if (shape != null) {
+                shapes.add(shape);
+            }
         }
         RecipeSetFilterResult filter = RecipeSetFilter.analyze(shapes, settings);
         List<IPatternDetails> kept = new ArrayList<>(children.size());

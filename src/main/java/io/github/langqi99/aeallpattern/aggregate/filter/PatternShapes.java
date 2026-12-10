@@ -15,6 +15,10 @@ public final class PatternShapes {
     private PatternShapes() {
     }
 
+    /**
+     * Shape of one child, or {@code null} when an input amount overflows a {@code long}: such a
+     * child is left out of the analysis and therefore always kept.
+     */
     public static RecipeShape<AEKey> of(AggregateRecipe recipe, IPatternDetails details) {
         IPatternDetails.IInput[] sourceInputs = details.getInputs();
         List<RecipeShape.Slot<AEKey>> inputs = new ArrayList<>(sourceInputs.length);
@@ -25,7 +29,12 @@ public final class PatternShapes {
             for (GenericStack stack : possible) {
                 alternatives.add(stack.what());
             }
-            long amount = possible.length == 0 ? 0 : possible[0].amount() * input.getMultiplier();
+            long amount;
+            try {
+                amount = possible.length == 0 ? 0 : Math.multiplyExact(possible[0].amount(), input.getMultiplier());
+            } catch (ArithmeticException overflow) {
+                return null;
+            }
             inputs.add(new RecipeShape.Slot<>(alternatives, amount));
         }
         GenericStack[] sourceOutputs = details.getOutputs();

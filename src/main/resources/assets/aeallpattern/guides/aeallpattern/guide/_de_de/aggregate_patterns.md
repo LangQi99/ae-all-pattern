@@ -25,6 +25,16 @@ Große Kataloge werden in der Server-Bibliothek gespeichert und in begrenzten Se
 
 Das Deaktivieren eines Rezepts entfernt es aus dem veröffentlichten Katalog. Kodierungs-Optionen wie das Entfernen von Flüssigkeiten, Chemikalien oder Katalysatoren können Muster für die echte Maschine ungeeignet machen: aktiviere sie nur, wenn deine Automatisierung diese Anforderungen separat bereitstellt.
 
+### Rezeptmengen-Regeln
+
+Drei optionale Regeln bereinigen die Rezeptmenge eines Musters. Alle sind standardmäßig aus und werden pro Muster in dessen Einstellungen gesetzt (auch auf der Einstellungsseite des Auswahlbildschirms).
+
+- **Umkehrbare Rezepte**: *Aus*, *Komprimieren behalten* oder *Beide verwerfen*. Ein exaktes Umkehrpaar wie 9 Barren zu 1 Block und 1 Block zurück zu 9 Barren gilt als umkehrbar. *Komprimieren behalten* behält die Viele-zu-eins-Richtung; 1-zu-1-Paare entfernt nur *Beide verwerfen*.
+- **Doppelte Rezepte zusammenführen**: Rezepte mit identischen Ein- und Ausgaben, aber verschiedenen IDs werden zusammengeführt; das mit der kleinsten Rezept-ID bleibt.
+- **Rezepte mit versteckten Items überspringen**: überspringt Rezepte, deren Ausgabe in JEI versteckt ist oder bei denen ein ganzer Eingabeslot versteckt ist. Nur für Muster aus einem JEI-Scan.
+
+Die Regeln greifen nach deiner Auswahl und den Schaltern pro Rezept, bei jeder Expansion des Musters, und überstehen daher Rezept-Reloads. Längere Zyklen (3 oder mehr Rezepte) werden nur gezählt, nie entfernt. Eine Statuszeile in den Einstellungen zeigt entfernte Rezepte und längere Zyklen; ausgeschlossene Rezepte im Auswahlbildschirm sind abgedunkelt, der Tooltip nennt die Regel. Pattern Linker und verpackte Maschinenbindungen wenden diese Regeln noch nicht an.
+
 [Zurück zur Übersicht](index.md)
 
 **Eingabe-NBT ignorieren** ist standardmäßig aus. Nur für Verarbeitungs-Item-Eingaben akzeptiert es denselben Gegenstand unabhängig von NBT/Komponenten, einschließlich Namen, Verzauberungen und Schaden. Tatsächlich gelieferte Stapel behalten ihre Daten. Es lockert weder Flüssigkeiten, Chemikalien noch die Validierung von Werkbank-Rezepten und kann eine Maschine nicht zwingen, eine ungültige Zutat anzunehmen. Aktiviere es nur für Maschinen, deren Rezepte diese Varianten akzeptieren. Die Eingabe- und Ausgabe-Optionen sind unabhängig.

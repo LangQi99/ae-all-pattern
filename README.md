@@ -64,6 +64,16 @@ Recipe checkboxes are stored on the physical item as recipe IDs only. The item a
 | Remove fluids or chemicals | Independently removes fluid/chemical inputs or outputs from processing patterns | Off |
 | Swap first/last inputs | Reverses the first and last processing inputs for order-sensitive subnet setups | Off |
 
+Recipe set rules (all off by default, per pattern, also on the selection screen's settings page):
+
+| Setting | Effect | Default |
+| --- | --- | :---: |
+| Reversible recipes | Off / Keep compressing / Drop both: handles exact inverse pairs such as 9 ingots to block and back. Keep compressing keeps the many-to-one direction; 1 to 1 pairs only go with Drop both | Off |
+| Merge duplicate recipes | Merges recipes with identical inputs/outputs but different IDs, keeping the smallest recipe ID | Off |
+| Skip recipes with hidden items | Skips recipes whose output is hidden in JEI or whose whole input slot is hidden; only for patterns created from a JEI scan | Off |
+
+The rules apply after your selection and the per-recipe switches, every time the pattern is expanded, so they survive recipe reloads. Longer cycles (3+ recipes) are only counted, not removed. A status line in the settings shows the removed counts; excluded tiles on the selection screen are dimmed with a tooltip naming the rule. Pattern Linker and packaged-machine bindings do not apply these rules yet.
+
 ### Dynamic routing
 
 The **Tianshu Pattern Router is not a crafting CPU**. It adds an order-planning layer while the actual job still runs on the player's normal AE crafting CPU.
@@ -161,6 +171,16 @@ AE 全样板用于减少 AE2 自动化中重复编码、整理和维护成百上
 | 物品/流体替换 | 使用 AE2 原生原料替换与容器流体替换 | 开启 |
 | 删除流体或化学品 | 分别删除处理样板的流体/化学品输入或输出 | 关闭 |
 | 输入材料首尾互换 | 交换处理样板的第一个和最后一个输入，适配重视输入顺序的子网机器 | 关闭 |
+
+配方集规则（默认全部关闭，按样板设置，选择界面的设置页同样可用）：
+
+| 选项 | 作用 | 默认 |
+| --- | --- | :---: |
+| 可逆配方 | 关闭 / 保留压缩方向 / 两者都丢弃：处理精确互逆的配方对（如 9 锭 ⇄ 1 块）。保留压缩方向会保留多对一的一方；1 对 1 的配方对只有“两者都丢弃”才会移除 | 关闭 |
+| 合并重复配方 | 合并输入输出完全相同但 ID 不同的配方，保留配方 ID 最小的一个 | 关闭 |
+| 跳过含隐藏物品的配方 | 跳过产物在 JEI 中被隐藏或整个输入槽被隐藏的配方；仅适用于 JEI 扫描生成的样板 | 关闭 |
+
+规则在玩家勾选和各配方开关之后生效，每次展开样板时重新应用，配方重载后依然有效。三个及以上配方构成的更长循环只统计、不移除。设置页状态行显示被移除的数量；选择界面中被排除的配方会变暗，提示文字注明对应规则。样板连接器与封装机器绑定路径暂未应用这些规则。
 
 ### 动态配方路由
 

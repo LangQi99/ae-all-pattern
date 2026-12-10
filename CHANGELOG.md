@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Aggregate patterns: three optional recipe set rules per pattern (all off by default): "Reversible recipes" (Off / Keep compressing / Drop both), "Merge duplicate recipes" (keeps the smallest recipe ID) and "Skip recipes with hidden items" (JEI scans only). They apply after the selection and per-recipe switches on every expansion, longer cycles (3+ recipes) are only counted, and the settings show a status line while the selection screen dims excluded recipes with a tooltip. Pattern Linker and packaged-machine bindings are not covered yet (LangQi99/ae-all-pattern#40, LangQi99/ae-all-pattern#39).
+
 ## 0.2.9-beta.1 - 2026-12-09
 
 - Restore Aggregate Pattern recipes in ME Packaging Providers after a restart or chunk reload, and update loaded providers when a catalog is replaced.

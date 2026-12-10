@@ -3613,6 +3613,139 @@ public final class CoreGameTests {
         helper.succeed();
     }
 
+    private static net.minecraft.server.level.ServerPlayer filterMenuPlayer(GameTestHelper helper, ItemStack aggregate) {
+        var player = net.minecraftforge.common.util.FakePlayerFactory.get(helper.getLevel(),
+                new com.mojang.authlib.GameProfile(UUID.randomUUID(), "aap-filter-menu-test"));
+        player.setItemInHand(InteractionHand.MAIN_HAND, aggregate);
+        return player;
+    }
+
+    private static AggregatePatternSelectionMenu filterSelectionMenu(
+            net.minecraft.server.level.ServerPlayer player, ItemStack aggregate, GameTestHelper helper) {
+        net.minecraft.server.MinecraftServer server = helper.getLevel().getServer();
+        List<AggregateRecipe> recipes = AggregatePatternLibrary.get(server)
+                .recipes(server, ModDataComponents.getAggregatePattern(aggregate).libraryId()).orElseGet(List::of);
+        return new AggregatePatternSelectionMenu(1, player.getInventory(), InteractionHand.MAIN_HAND,
+                AggregatePatternSelectionMenu.entriesFromRecipes(recipes), AggregatePatternSelection.ALL_ENABLED);
+    }
+
+    private static ExclusionReason entryReason(AggregatePatternSelectionMenu menu, String patternId) {
+        for (AggregatePatternSelectionMenu.Entry entry : menu.entries()) {
+            if (entry.patternId().equals(patternId)) {
+                return entry.excludedBy();
+            }
+        }
+        return null;
+    }
+
+    /** Runs scheduled expansions until {@code done} holds; false when it never does. */
+    private static boolean tickExpansionsUntil(GameTestHelper helper, java.util.function.BooleanSupplier done) {
+        for (int guard = 0; guard < 400 && !done.getAsBoolean(); guard++) {
+            AggregatePatternExpander.tickServer(helper.getLevel().getServer());
+        }
+        return done.getAsBoolean();
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 400)
+    public static void cachedFilterResultNeverExpandsSynchronously(GameTestHelper helper) {
+        ItemStack off = recipeFilterAggregate(helper, "rsf_cached_off_machine");
+        ItemStack aggregate = recipeFilterAggregate(helper, "rsf_cached_machine");
+        setRecipeFilters(aggregate, new RecipeFilterOptions(ReversibleMode.KEEP_COMPRESSING, false, false));
+        AggregatePatternExpander.setSynchronous(false);
+        try {
+            helper.assertTrue(AggregatePatternExpander.cachedFilterResult(off, helper.getLevel(), null)
+                            == RecipeSetFilterResult.EMPTY,
+                    "inactive rules must report the empty filter result without scheduling");
+            boolean[] ready = {false};
+            helper.assertTrue(AggregatePatternExpander.cachedFilterResult(
+                            aggregate, helper.getLevel(), () -> ready[0] = true) == null,
+                    "a cold cache must not be expanded synchronously");
+            helper.assertTrue(tickExpansionsUntil(helper, () -> ready[0]), "scheduled filter analysis never completed");
+            RecipeSetFilterResult result = AggregatePatternExpander.cachedFilterResult(aggregate, helper.getLevel(), null);
+            helper.assertTrue(result != null && result.reason("rsf-decompress") == ExclusionReason.REVERSIBLE,
+                    "completed analysis was not returned from the cache");
+        } finally {
+            AggregatePatternExpander.setSynchronous(true);
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 400)
+    public static void configMenuCountersArriveWithoutBlocking(GameTestHelper helper) {
+        ItemStack aggregate = recipeFilterAggregate(helper, "rsf_config_counters_machine");
+        setRecipeFilters(aggregate, new RecipeFilterOptions(ReversibleMode.KEEP_COMPRESSING, false, false));
+        var player = filterMenuPlayer(helper, aggregate);
+        AggregatePatternExpander.setSynchronous(false);
+        try {
+            var menu = new AggregatePatternConfigMenu(1, player.getInventory(), InteractionHand.MAIN_HAND);
+            helper.assertTrue(AggregatePatternExpander.cachedFilterResult(aggregate, helper.getLevel(), null) == null,
+                    "opening the settings menu expanded the aggregate synchronously");
+            assertValueEqual(helper, menu.filterCounters().droppedReversible(), 0,
+                    "counters must stay empty until the analysis is ready");
+            helper.assertTrue(tickExpansionsUntil(helper, () -> menu.filterCounters().droppedReversible() == 1),
+                    "settings counters were not refreshed when the scheduled analysis completed");
+        } finally {
+            AggregatePatternExpander.setSynchronous(true);
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 400)
+    public static void selectionSearchRefreshesWhenAnalysisArrives(GameTestHelper helper) {
+        ItemStack aggregate = recipeFilterAggregate(helper, "rsf_search_refresh_machine");
+        setRecipeFilters(aggregate, new RecipeFilterOptions(ReversibleMode.KEEP_COMPRESSING, false, false));
+        var player = filterMenuPlayer(helper, aggregate);
+        AggregatePatternExpander.setSynchronous(false);
+        try {
+            var menu = filterSelectionMenu(player, aggregate, helper);
+            menu.applySearch(player, "", AggregateSearchMode.OUTPUTS, 0, UUID.randomUUID());
+            helper.assertTrue(AggregatePatternExpander.cachedFilterResult(aggregate, helper.getLevel(), null) == null,
+                    "selection menu or search expanded the aggregate synchronously");
+            helper.assertTrue(entryReason(menu, "rsf-decompress") == null,
+                    "entries carried an exclusion reason before the analysis existed");
+            helper.assertTrue(tickExpansionsUntil(helper,
+                            () -> entryReason(menu, "rsf-decompress") == ExclusionReason.REVERSIBLE),
+                    "search entries were not refreshed when the scheduled analysis completed");
+            assertValueEqual(helper, menu.filterCounters().droppedReversible(), 1,
+                    "selection counters were not refreshed when the scheduled analysis completed");
+        } finally {
+            AggregatePatternExpander.setSynchronous(true);
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 40)
+    public static void selectionClicksRefreshFilterCounters(GameTestHelper helper) {
+        ItemStack aggregate = recipeFilterAggregate(helper, "rsf_click_counters_machine");
+        setRecipeFilters(aggregate, new RecipeFilterOptions(ReversibleMode.KEEP_COMPRESSING, false, false));
+        var player = filterMenuPlayer(helper, aggregate);
+        var menu = filterSelectionMenu(player, aggregate, helper);
+        menu.applySearch(player, "", AggregateSearchMode.OUTPUTS, 0, UUID.randomUUID());
+        assertValueEqual(helper, menu.filterCounters().droppedReversible(), 1, "initial counters are wrong");
+        menu.clickMenuButton(player, 0);
+        menu.clickMenuButton(player, 2);
+        assertValueEqual(helper, menu.filterCounters().droppedReversible(), 0,
+                "counters were not refreshed after deselecting both block recipes");
+        menu.clickMenuButton(player, AggregatePatternSelectionMenu.SELECT_ALL);
+        assertValueEqual(helper, menu.filterCounters().droppedReversible(), 1,
+                "counters were not refreshed after select-all");
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 40)
+    public static void ruleToggleRefreshesSearchEntries(GameTestHelper helper) {
+        ItemStack aggregate = recipeFilterAggregate(helper, "rsf_toggle_entries_machine");
+        var player = filterMenuPlayer(helper, aggregate);
+        var menu = filterSelectionMenu(player, aggregate, helper);
+        menu.applySearch(player, "", AggregateSearchMode.OUTPUTS, 0, UUID.randomUUID());
+        helper.assertTrue(entryReason(menu, "rsf-decompress") == null, "rules off must not mark entries");
+        menu.clickMenuButton(player,
+                AggregatePatternSelectionMenu.optionButtonId(AggregatePatternConfigMenu.CYCLE_REVERSIBLE_RECIPES));
+        assertValueEqual(helper, entryReason(menu, "rsf-decompress"), ExclusionReason.REVERSIBLE,
+                "search entries were not refreshed after a rule toggle");
+        helper.succeed();
+    }
+
     private static void assertValueEqual(
             GameTestHelper helper, Object actual, Object expected, String message) {
         helper.assertTrue(

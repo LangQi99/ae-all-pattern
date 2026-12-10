@@ -270,13 +270,48 @@ public final class AggregatePatternExpander {
     /**
      * Recipe set filter analysis behind the published children: what the rules excluded and why.
      * Expands synchronously when the aggregate is not cached yet; {@code EMPTY} when no rule is active.
+     * Server-thread callers outside tests use {@link #cachedFilterResult} instead.
      */
     public static RecipeSetFilterResult filterResult(ItemStack aggregateStack, Level level) {
+        if (!recipeFiltersActive(aggregateStack)) {
+            return RecipeSetFilterResult.EMPTY;
+        }
         ExpansionContext context = resolveContext(aggregateStack, level);
-        if (context == null || !context.options().recipeFilters().toSettings().isActive()) {
+        if (context == null) {
             return RecipeSetFilterResult.EMPTY;
         }
         return expansion(context).filter();
+    }
+
+    /**
+     * Non-blocking {@link #filterResult} for menus and searches: the cached analysis, {@code EMPTY}
+     * when no rule is active, or {@code null} while the aggregate is not expanded yet. A cold
+     * aggregate is then expanded on the scheduled path and {@code onReady} (if given) runs once
+     * that expansion completes. In synchronous mode the analysis is computed immediately.
+     */
+    public static RecipeSetFilterResult cachedFilterResult(ItemStack aggregateStack, Level level, Runnable onReady) {
+        if (!recipeFiltersActive(aggregateStack)) {
+            return RecipeSetFilterResult.EMPTY;
+        }
+        ExpansionContext context = resolveContext(aggregateStack, level);
+        if (context == null) {
+            return RecipeSetFilterResult.EMPTY;
+        }
+        Expansion cached = context.cache().get(context.key());
+        if (cached != null) {
+            return cached.filter();
+        }
+        if (synchronousMode) {
+            return expansion(context).filter();
+        }
+        expandScheduledWithStatus(aggregateStack, level, onReady);
+        return null;
+    }
+
+    /** Cheap check on the stack's own options, before any library lookup. */
+    private static boolean recipeFiltersActive(ItemStack aggregateStack) {
+        AggregatePatternOptions options = ModDataComponents.getAggregatePatternOptions(aggregateStack);
+        return options != null && options.recipeFilters().toSettings().isActive();
     }
 
     public static List<IPatternDetails> expand(ItemStack aggregateStack, Level level) {

@@ -56,6 +56,9 @@ public final class AggregatePatternConfigMenu extends AbstractContainerMenu {
     private int operationFlags;
     private int dispatchSettings;
     private final RecipeFilterCounters filterCounters = new RecipeFilterCounters();
+    /** A completion callback is registered for the filter analysis; avoids stacking callbacks. */
+    private boolean filterRefreshPending;
+    private boolean closed;
 
     public AggregatePatternConfigMenu(int id, Inventory inventory, FriendlyByteBuf data) {
         this(id, inventory, readTarget(data));
@@ -126,15 +129,41 @@ public final class AggregatePatternConfigMenu extends AbstractContainerMenu {
         return filterCounters;
     }
 
-    /** Server side: recomputes the synced counters; a Linker has no recipe set filters, so they stay 0. */
+    /**
+     * Server side: recomputes the synced counters without blocking; a Linker has no recipe set
+     * filters, so they stay 0. While the analysis is not ready the previous values stay and the
+     * counters refresh once the scheduled expansion completes.
+     */
     private void refreshFilterCounters() {
         if (inventory.player.level().isClientSide()) {
             return;
         }
         ItemStack stack = stack();
-        filterCounters.update(linkerPos == null && isConfigurable(stack)
-                ? AggregatePatternExpander.filterResult(stack, inventory.player.level())
-                : RecipeSetFilterResult.EMPTY);
+        if (linkerPos != null || !isConfigurable(stack)) {
+            filterCounters.update(RecipeSetFilterResult.EMPTY);
+            return;
+        }
+        RecipeSetFilterResult result = AggregatePatternExpander.cachedFilterResult(
+                stack, inventory.player.level(), filterRefreshPending ? null : this::onFilterReady);
+        if (result == null) {
+            filterRefreshPending = true;
+        } else {
+            filterCounters.update(result);
+        }
+    }
+
+    /** Completion callback of the scheduled expansion; data slots sync on the next broadcast. */
+    private void onFilterReady() {
+        filterRefreshPending = false;
+        if (!closed) {
+            refreshFilterCounters();
+        }
+    }
+
+    @Override
+    public void removed(@NotNull Player player) {
+        super.removed(player);
+        closed = true;
     }
 
     public AggregatePatternOptions getOptions() {

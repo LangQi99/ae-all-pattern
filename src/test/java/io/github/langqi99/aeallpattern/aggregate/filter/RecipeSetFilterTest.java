@@ -220,6 +220,8 @@ class RecipeSetFilterTest {
         var both = analyze(BOTH, comp("c", 1), decomp("d", 1, 1));
         assertEquals(ExclusionReason.REVERSIBLE, both.reason("c"));
         assertEquals(ExclusionReason.REVERSIBLE, both.reason("d"));
+        assertEquals(1, both.reversiblePairs());
+        assertEquals(2, both.droppedReversible());
     }
 
     @Test
@@ -249,5 +251,79 @@ class RecipeSetFilterTest {
         assertEquals(2, r.droppedReversible());
         var b = analyze(BOTH, comp("c", 9), decomp("d1", 1, 9), decomp("d2", 1, 9));
         assertEquals(3, b.droppedReversible());
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void earlierExclusionReasonIsKeptForReversiblePair() {
+        var hiddenComp = shape("c", "r:c", false, true, List.of(in("x", 1)), List.of(out("y", 1)));
+        var s = new RecipeSetFilterSettings(ReversibleMode.DROP_BOTH, false, true);
+        var r = analyze(s, hiddenComp, decomp("d", 1, 1));
+        assertEquals(ExclusionReason.HIDDEN, r.reason("c"));
+        assertNull(r.reason("d"));
+        assertEquals(0, r.reversiblePairs());
+
+        var all = new RecipeSetFilterSettings(ReversibleMode.DROP_BOTH, true, false);
+        var dup = analyze(all, comp("c", 1), shape("c2", "z:c2", in("x", 1), out("y", 1)), decomp("d", 1, 1));
+        assertEquals(ExclusionReason.DUPLICATE, dup.reason("c2"));
+        assertEquals(ExclusionReason.REVERSIBLE, dup.reason("c"));
+        assertEquals(ExclusionReason.REVERSIBLE, dup.reason("d"));
+        assertEquals(1, dup.reversiblePairs());
+    }
+
+    private static RecipeShape<String> edge(String id, String from, String to) {
+        return shape(id, "r:" + id, in(from, 1), out(to, 1));
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void threeCycleCountedNotRemoved() {
+        var r = analyzeDup(edge("1", "a", "b"), edge("2", "b", "c"), edge("3", "c", "a"));
+        assertTrue(r.excluded().isEmpty());
+        assertEquals(1, r.cycleGroups());
+        assertEquals(3, r.recipesInCycles());
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void twoCycleIsNotALongerCycle() {
+        var r = analyzeDup(edge("1", "x", "y"), edge("2", "y", "x"));
+        assertEquals(0, r.cycleGroups());
+        assertEquals(0, r.recipesInCycles());
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void reversiblePairRemovedBeforeCycleCount() {
+        var r = analyze(BOTH, edge("1", "x", "y"), edge("2", "y", "x"), edge("3", "y", "z"));
+        assertEquals(ExclusionReason.REVERSIBLE, r.reason("1"));
+        assertEquals(0, r.cycleGroups());
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void onlyPrimaryAlternativeFormsEdge() {
+        var tag = shape("2", "r:2", false, false,
+                List.of(new RecipeShape.Slot<>(set("c", "q"), 1)), List.of(out("a", 1)));
+        var r = analyzeDup(edge("1", "a", "b"), edge("3", "b", "c"), tag);
+        assertEquals(1, r.cycleGroups());
+        assertEquals(3, r.recipesInCycles());
+        var secondary = shape("2", "r:2", false, false,
+                List.of(new RecipeShape.Slot<>(set("q", "c"), 1)), List.of(out("a", 1)));
+        assertEquals(0, analyzeDup(edge("1", "a", "b"), edge("3", "b", "c"), secondary).cycleGroups());
+    }
+
+    @Test
+    void hundredThousandRecipesUnderTwoSeconds() {
+        int n = 100_000;
+        List<RecipeShape<String>> recipes = new java.util.ArrayList<>(n);
+        for (int i = 0; i < n; i++) {
+            recipes.add(edge("p" + i, "k" + i, "k" + ((i + 1) % n)));
+        }
+        long start = System.nanoTime();
+        var r = RecipeSetFilter.analyze(recipes, DUP);
+        assertTrue(System.nanoTime() - start < 2_000_000_000L);
+        assertEquals(1, r.cycleGroups());
+        assertEquals(n, r.recipesInCycles());
     }
 }

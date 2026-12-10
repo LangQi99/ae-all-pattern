@@ -244,7 +244,22 @@ public final class UniversalAggregatePublication {
         return false;
     }
 
+    /**
+     * Test-only switch that wins over the config option. GameTests must not toggle the real
+     * option: Forge autosaves the config file and its file watcher reloads it on another
+     * thread, which can restore the disabled value after the test already reset it.
+     */
+    private static Boolean enabledOverride;
+
+    public static void overrideEnabledForTests(Boolean value) {
+        enabledOverride = value;
+    }
+
     private static boolean enabled() {
+        Boolean override = enabledOverride;
+        if (override != null) {
+            return override;
+        }
         try {
             return AeAllPatternCommonConfig.UNIVERSAL_PROVIDER_FALLBACK.get();
         } catch (IllegalStateException notLoaded) {

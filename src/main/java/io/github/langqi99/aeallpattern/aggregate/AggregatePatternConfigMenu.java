@@ -1,6 +1,7 @@
 package io.github.langqi99.aeallpattern.aggregate;
 
 import io.github.langqi99.aeallpattern.aggregate.filter.RecipeFilterOptions;
+import io.github.langqi99.aeallpattern.aggregate.filter.RecipeSetFilterResult;
 import io.github.langqi99.aeallpattern.registry.ModDataComponents;
 import io.github.langqi99.aeallpattern.registry.ModItems;
 import io.github.langqi99.aeallpattern.registry.ModMenus;
@@ -54,6 +55,7 @@ public final class AggregatePatternConfigMenu extends AbstractContainerMenu {
     private int optionFlags;
     private int operationFlags;
     private int dispatchSettings;
+    private final RecipeFilterCounters filterCounters = new RecipeFilterCounters();
 
     public AggregatePatternConfigMenu(int id, Inventory inventory, FriendlyByteBuf data) {
         this(id, inventory, readTarget(data));
@@ -116,6 +118,23 @@ public final class AggregatePatternConfigMenu extends AbstractContainerMenu {
                 optionFlags = IntDataSlots.join(IntDataSlots.low(optionFlags), value) & OPTION_FLAG_MASK;
             }
         });
+        filterCounters.slots().forEach(this::addDataSlot);
+        refreshFilterCounters();
+    }
+
+    public RecipeFilterCounters filterCounters() {
+        return filterCounters;
+    }
+
+    /** Server side: recomputes the synced counters; a Linker has no recipe set filters, so they stay 0. */
+    private void refreshFilterCounters() {
+        if (inventory.player.level().isClientSide()) {
+            return;
+        }
+        ItemStack stack = stack();
+        filterCounters.update(linkerPos == null && isConfigurable(stack)
+                ? AggregatePatternExpander.filterResult(stack, inventory.player.level())
+                : RecipeSetFilterResult.EMPTY);
     }
 
     public AggregatePatternOptions getOptions() {
@@ -209,6 +228,7 @@ public final class AggregatePatternConfigMenu extends AbstractContainerMenu {
             optionFlags = updated.flags();
             ModDataComponents.setAggregatePatternOptions(stack, updated);
             player.getInventory().setChanged();
+            refreshFilterCounters();
         }
         broadcastChanges();
         return true;

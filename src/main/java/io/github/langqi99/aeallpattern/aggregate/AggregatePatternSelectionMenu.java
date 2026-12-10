@@ -2,6 +2,8 @@ package io.github.langqi99.aeallpattern.aggregate;
 import io.github.langqi99.aeallpattern.network.BindingNetwork;
 
 import appeng.api.stacks.GenericStack;
+import io.github.langqi99.aeallpattern.aggregate.filter.ExclusionReason;
+import io.github.langqi99.aeallpattern.aggregate.filter.RecipeSetFilterResult;
 import io.github.langqi99.aeallpattern.config.AeAllPatternCommonConfig;
 import io.github.langqi99.aeallpattern.network.AggregateSearchResultPayload;
 import io.github.langqi99.aeallpattern.registry.ModDataComponents;
@@ -51,9 +53,15 @@ public final class AggregatePatternSelectionMenu extends AbstractContainerMenu {
     private int totalEntryCount;
     private int selectedEntryCount;
     private int optionFlags;
+    private final RecipeFilterCounters filterCounters = new RecipeFilterCounters();
 
-    /** Client-side summary of one child pattern inside the aggregate. */
-    public record Entry(String patternId, List<GenericStack> inputs, List<GenericStack> outputs) {
+    /** Client-side summary of one child pattern inside the aggregate; {@code excludedBy} is null when kept. */
+    public record Entry(String patternId, List<GenericStack> inputs, List<GenericStack> outputs,
+            @Nullable ExclusionReason excludedBy) {
+        public Entry(String patternId, List<GenericStack> inputs, List<GenericStack> outputs) {
+            this(patternId, inputs, outputs, null);
+        }
+
         public Entry {
             patternId = patternId == null ? "" : patternId;
             inputs = List.copyOf(inputs == null ? List.of() : inputs);
@@ -111,6 +119,23 @@ public final class AggregatePatternSelectionMenu extends AbstractContainerMenu {
                 optionFlags = IntDataSlots.join(IntDataSlots.low(optionFlags), value) & OPTION_FLAG_MASK;
             }
         });
+        filterCounters.slots().forEach(this::addDataSlot);
+        refreshFilterCounters();
+    }
+
+    public RecipeFilterCounters filterCounters() {
+        return filterCounters;
+    }
+
+    /** Server side: recomputes the synced counters from the held pattern's current rules. */
+    private void refreshFilterCounters() {
+        if (inventory.player.level().isClientSide()) {
+            return;
+        }
+        ItemStack stack = stack();
+        filterCounters.update(isSelectable(stack)
+                ? AggregatePatternExpander.filterResult(stack, inventory.player.level())
+                : RecipeSetFilterResult.EMPTY);
     }
 
     public static int optionButtonId(int optionIndex) {
@@ -126,6 +151,11 @@ public final class AggregatePatternSelectionMenu extends AbstractContainerMenu {
     }
 
     public static List<Entry> entriesFromRecipes(List<AggregateRecipe> recipes, int pageIndex) {
+        return entriesFromRecipes(recipes, pageIndex, RecipeSetFilterResult.EMPTY);
+    }
+
+    public static List<Entry> entriesFromRecipes(
+            List<AggregateRecipe> recipes, int pageIndex, RecipeSetFilterResult filter) {
         int pageSize = uiPageSize();
         int from = (int) Math.min(recipes.size(), (long) Math.max(0, pageIndex) * pageSize);
         int to = Math.min(recipes.size(), from + pageSize);
@@ -134,7 +164,8 @@ public final class AggregatePatternSelectionMenu extends AbstractContainerMenu {
             entries.add(new Entry(
                     recipe.patternId(),
                     recipe.inputs().stream().limit(MAX_STACKS_PER_LIST).toList(),
-                    recipe.outputs().stream().limit(MAX_STACKS_PER_LIST).toList()));
+                    recipe.outputs().stream().limit(MAX_STACKS_PER_LIST).toList(),
+                    filter.reason(recipe.patternId())));
         }
         return List.copyOf(entries);
     }
@@ -194,7 +225,8 @@ public final class AggregatePatternSelectionMenu extends AbstractContainerMenu {
                 recipes, searchText, searchMode, Integer.MAX_VALUE);
         int resultPageCount = pageCount(filteredRecipes.size());
         int resultPageIndex = io.github.langqi99.aeallpattern.util.CompatMath.clamp(requestedPageIndex, 0, resultPageCount - 1);
-        List<Entry> filtered = entriesFromRecipes(filteredRecipes, resultPageIndex);
+        List<Entry> filtered = entriesFromRecipes(
+                filteredRecipes, resultPageIndex, AggregatePatternExpander.filterResult(stack, player.level()));
         List<Boolean> enabledStates = filtered.stream()
                 .map(entry -> selection.isEnabled(entry.patternId()))
                 .toList();
@@ -361,6 +393,7 @@ public final class AggregatePatternSelectionMenu extends AbstractContainerMenu {
         optionFlags = updated.flags();
         ModDataComponents.setAggregatePatternOptions(stack, updated);
         player.getInventory().setChanged();
+        refreshFilterCounters();
         broadcastChanges();
         return true;
     }

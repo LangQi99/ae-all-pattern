@@ -35,6 +35,7 @@ import io.github.langqi99.aeallpattern.aggregate.AggregatePatternOptions;
 import io.github.langqi99.aeallpattern.aggregate.AggregatePatternRef;
 import io.github.langqi99.aeallpattern.aggregate.AggregatePatternSelection;
 import io.github.langqi99.aeallpattern.aggregate.AggregatePatternSelectionMenu;
+import io.github.langqi99.aeallpattern.network.AggregateSearchResultPayload;
 import io.github.langqi99.aeallpattern.aggregate.AggregatePatternSearch;
 import io.github.langqi99.aeallpattern.aggregate.AggregateProviderRefreshService;
 import io.github.langqi99.aeallpattern.aggregate.AggregateRecipe;
@@ -3540,6 +3541,75 @@ public final class CoreGameTests {
         assertValueEqual(helper,
                 AggregatePatternExpander.filterResult(aggregate, helper.getLevel()).reason("rsf-hidden"),
                 ExclusionReason.HIDDEN, "hidden recipe was not excluded as hidden");
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 40)
+    public static void selectionEntriesCarryExclusionReason(GameTestHelper helper) {
+        ItemStack aggregate = recipeFilterAggregate(helper, "rsf_entries_machine");
+        setRecipeFilters(aggregate, new RecipeFilterOptions(ReversibleMode.KEEP_COMPRESSING, false, false));
+        RecipeSetFilterResult filter = AggregatePatternExpander.filterResult(aggregate, helper.getLevel());
+        net.minecraft.server.MinecraftServer server = helper.getLevel().getServer();
+        AggregatePatternRef ref = ModDataComponents.getAggregatePattern(aggregate);
+        List<AggregateRecipe> recipes = AggregatePatternLibrary.get(server)
+                .recipes(server, ref.libraryId()).orElseGet(List::of);
+        List<AggregatePatternSelectionMenu.Entry> entries =
+                AggregatePatternSelectionMenu.entriesFromRecipes(recipes, 0, filter);
+        assertValueEqual(helper, entries.stream().map(AggregatePatternSelectionMenu.Entry::excludedBy).toList(),
+                java.util.Arrays.asList(null, ExclusionReason.REVERSIBLE, null),
+                "only the decompress entry must carry an exclusion reason");
+
+        List<AggregatePatternSelectionMenu.Entry> legacy = AggregatePatternSelectionMenu.entriesFromRecipes(recipes);
+        helper.assertTrue(legacy.stream().allMatch(entry -> entry.excludedBy() == null),
+                "the overload without a filter result must not mark entries");
+
+        net.minecraft.network.FriendlyByteBuf buffer =
+                new net.minecraft.network.FriendlyByteBuf(io.netty.buffer.Unpooled.buffer());
+        AggregateSearchResultPayload.STREAM_CODEC.encode(buffer, new AggregateSearchResultPayload(
+                java.util.UUID.randomUUID(), 0, 1, 0, 1, entries.size(), entries.size(),
+                entries, entries.stream().map(entry -> true).toList()));
+        AggregateSearchResultPayload decoded = AggregateSearchResultPayload.STREAM_CODEC.decode(buffer);
+        buffer.release();
+        assertValueEqual(helper, decoded.entries(), entries, "entry codec round trip changed the entries");
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 40)
+    public static void expandFirstColdCacheSkipsExcludedDuplicate(GameTestHelper helper) {
+        ItemStack aggregate = recipeFilterAggregate(helper, "rsf_first_machine");
+        setRecipeFilters(aggregate, new RecipeFilterOptions(ReversibleMode.OFF, true, false));
+        // Cold cache: nothing has expanded this aggregate yet; rsf-compress is the excluded duplicate.
+        IPatternDetails first = AggregatePatternExpander.expandFirst(aggregate, helper.getLevel());
+        helper.assertTrue(first instanceof RoutingPatternMetadata,
+                "expandFirst returned no child for a library with publishable recipes");
+        assertValueEqual(helper, ((RoutingPatternMetadata) first).stableRouteId(), "rsf-decompress",
+                "expandFirst on a cold cache returned the excluded duplicate");
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 400)
+    public static void scheduledExpansionAppliesRecipeFilters(GameTestHelper helper) {
+        ItemStack aggregate = recipeFilterAggregate(helper, "rsf_scheduled_machine");
+        setRecipeFilters(aggregate, new RecipeFilterOptions(ReversibleMode.KEEP_COMPRESSING, false, false));
+        AggregatePatternExpander.setSynchronous(false);
+        try {
+            boolean[] completed = {false};
+            AggregatePatternExpander.ScheduledExpansion first = AggregatePatternExpander.expandScheduledWithStatus(
+                    aggregate, helper.getLevel(), () -> completed[0] = true);
+            helper.assertTrue(!first.complete(), "cold scheduled expansion must not complete in the calling tick");
+            int guard = 0;
+            while (!completed[0] && guard++ < 400) {
+                AggregatePatternExpander.tickServer(helper.getLevel().getServer());
+            }
+            helper.assertTrue(completed[0], "scheduled expansion never completed");
+            AggregatePatternExpander.ScheduledExpansion done = AggregatePatternExpander.expandScheduledWithStatus(
+                    aggregate, helper.getLevel(), null);
+            helper.assertTrue(done.complete(), "completed scheduled expansion reported incomplete");
+            assertValueEqual(helper, childIds(done.children()), List.of("rsf-compress", "rsf-compress-copy"),
+                    "scheduled expansion did not apply the recipe set filters");
+        } finally {
+            AggregatePatternExpander.setSynchronous(true);
+        }
         helper.succeed();
     }
 

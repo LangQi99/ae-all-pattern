@@ -54,7 +54,7 @@ public final class AggregatePatternSelectionScreen extends AbstractContainerScre
     private static final int SCROLLBAR_WIDTH = 6;
     private static final int SCROLLBAR_GAP = 2;
     private static final int RIGHT_PADDING = 12;
-    private static final int BOTTOM_AREA = 32;
+    private static final int BOTTOM_AREA = 44;
     private static final float ICON_SCALE = 0.75F;
     private static final int INPUT_ICON_XY = 2;
     private static final int OUTPUT_ICON_XY = 12;
@@ -666,9 +666,14 @@ public final class AggregatePatternSelectionScreen extends AbstractContainerScre
             graphics.fill(cellX, cellY, cellX + SLOT_SIZE, cellY + SLOT_SIZE, fill);
             graphics.renderOutline(cellX, cellY, SLOT_SIZE, SLOT_SIZE, outline);
 
-            float alpha = enabled ? 1.0F : 0.45F;
+            boolean excluded = entry.excludedBy() != null;
+            float alpha = excluded ? 0.25F : (enabled ? 1.0F : 0.45F);
             renderHalfIcon(graphics, primaryInput(entry), cellX + INPUT_ICON_XY, cellY + INPUT_ICON_XY, alpha);
             renderHalfIcon(graphics, primaryOutput(entry), cellX + OUTPUT_ICON_XY, cellY + OUTPUT_ICON_XY, alpha);
+            if (excluded) {
+                // Rule-excluded patterns are never published: wash the tile out.
+                graphics.fill(cellX, cellY, cellX + SLOT_SIZE, cellY + SLOT_SIZE, 0x88ADB1C2);
+            }
 
             // Diagonal separator: top-left half shows the input, bottom-right half the output.
             for (int step = 0; step < SLOT_SIZE; step++) {
@@ -814,6 +819,11 @@ public final class AggregatePatternSelectionScreen extends AbstractContainerScre
                         ? "gui.aeallpattern.aggregate_selection.selected"
                         : "gui.aeallpattern.aggregate_selection.unselected")
                 .withStyle(menu.isEnabled(entryIndex) ? ChatFormatting.AQUA : ChatFormatting.DARK_GRAY));
+        if (entry.excludedBy() != null) {
+            lines.add(Component.translatable("gui.aeallpattern.selection.excluded_by."
+                            + entry.excludedBy().name().toLowerCase(java.util.Locale.ROOT))
+                    .withStyle(ChatFormatting.GOLD));
+        }
         graphics.renderComponentTooltip(font, lines, mouseX, mouseY);
     }
 
@@ -865,6 +875,14 @@ public final class AggregatePatternSelectionScreen extends AbstractContainerScre
         graphics.drawString(font, title, titleLabelX, titleLabelY, 0xFF3A3A50, false);
 
         if (settingsPage) {
+            if (AggregatePatternConfigScreen.anyFilterRuleOn(menu.getOptions())) {
+                int lineY = 199;
+                for (var line : font.split(AggregatePatternConfigScreen.filterStatus(menu.filterCounters()),
+                        imageWidth - 24).stream().limit(2).toList()) {
+                    graphics.drawString(font, line, 12, lineY, 0xFF3A3A50, false);
+                    lineY += 9;
+                }
+            }
             graphics.drawString(
                     font,
                     Component.translatable("gui.aeallpattern.aggregate_config.hint"),

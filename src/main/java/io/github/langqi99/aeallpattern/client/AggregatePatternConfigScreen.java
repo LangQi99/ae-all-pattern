@@ -1,7 +1,9 @@
 package io.github.langqi99.aeallpattern.client;
 
 import io.github.langqi99.aeallpattern.aggregate.AggregatePatternConfigMenu;
+import io.github.langqi99.aeallpattern.aggregate.AggregatePatternOptions;
 import io.github.langqi99.aeallpattern.aggregate.AggregatePatternRef;
+import io.github.langqi99.aeallpattern.aggregate.RecipeFilterCounters;
 import io.github.langqi99.aeallpattern.aggregate.filter.ReversibleMode;
 import io.github.langqi99.aeallpattern.registry.ModDataComponents;
 import io.github.langqi99.aeallpattern.registry.ModItems;
@@ -20,7 +22,7 @@ public final class AggregatePatternConfigScreen extends AbstractContainerScreen<
             Component title) {
         super(menu, inventory, title);
         imageWidth = 354;
-        imageHeight = menu.isLinkerConfiguration() ? 226 : 222;
+        imageHeight = menu.isLinkerConfiguration() ? 226 : 242;
         titleLabelX = 34;
         titleLabelY = 10;
     }
@@ -143,6 +145,18 @@ public final class AggregatePatternConfigScreen extends AbstractContainerScreen<
                 AggregatePatternConfigMenu.TOGGLE_SKIP_HIDDEN_RECIPES);
     }
 
+    /** True when any recipe set rule is on, i.e. when the status line has something to report. */
+    static boolean anyFilterRuleOn(AggregatePatternOptions options) {
+        var filters = options.recipeFilters();
+        return filters.reversible() != ReversibleMode.OFF || filters.mergeDuplicates() || filters.skipHidden();
+    }
+
+    static Component filterStatus(RecipeFilterCounters counters) {
+        return Component.translatable("gui.aeallpattern.aggregate_config.filter_status",
+                counters.droppedReversible(), counters.mergedDuplicates(), counters.skippedHidden(),
+                counters.cycleGroups(), counters.recipesInCycles());
+    }
+
     static String reversibleKey(ReversibleMode mode) {
         return switch (mode) {
             case OFF -> "gui.aeallpattern.aggregate_config.off";
@@ -204,6 +218,13 @@ public final class AggregatePatternConfigScreen extends AbstractContainerScreen<
     @Override
     protected void renderLabels(GuiGraphics graphics, int mouseX, int mouseY) {
         graphics.drawString(font, title, titleLabelX, titleLabelY, 0xFF3A3A50, false);
+        if (!menu.isLinkerConfiguration() && anyFilterRuleOn(menu.getOptions())) {
+            int lineY = 202;
+            for (var line : font.split(filterStatus(menu.filterCounters()), imageWidth - 24).stream().limit(2).toList()) {
+                graphics.drawString(font, line, 12, lineY, 0xFF3A3A50, false);
+                lineY += 9;
+            }
+        }
         graphics.drawString(
                 font,
                 Component.translatable(menu.isLinkerConfiguration()

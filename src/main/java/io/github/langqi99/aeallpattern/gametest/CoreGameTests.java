@@ -39,6 +39,10 @@ import io.github.langqi99.aeallpattern.aggregate.AggregatePatternSearch;
 import io.github.langqi99.aeallpattern.aggregate.AggregateProviderRefreshService;
 import io.github.langqi99.aeallpattern.aggregate.AggregateRecipe;
 import io.github.langqi99.aeallpattern.aggregate.AggregateSearchMode;
+import io.github.langqi99.aeallpattern.aggregate.filter.ExclusionReason;
+import io.github.langqi99.aeallpattern.aggregate.filter.RecipeFilterOptions;
+import io.github.langqi99.aeallpattern.aggregate.filter.RecipeSetFilterResult;
+import io.github.langqi99.aeallpattern.aggregate.filter.ReversibleMode;
 import io.github.langqi99.aeallpattern.network.AggregateSearchPayload;
 import io.github.langqi99.aeallpattern.AeAllPattern;
 import io.github.langqi99.aeallpattern.binding.BindingSavedData;
@@ -60,6 +64,7 @@ import io.github.langqi99.aeallpattern.tianshu.CraftConfirmRoutingMenu;
 import io.github.langqi99.aeallpattern.internal.routing.ae2.crafting.ByproductPlanWarnings;
 import io.github.langqi99.aeallpattern.internal.routing.ae2.crafting.CraftingRoutePolicy;
 import io.github.langqi99.aeallpattern.internal.routing.ae2.crafting.CraftingRoutePolicyContext;
+import io.github.langqi99.aeallpattern.internal.routing.ae2.crafting.RoutingPatternMetadata;
 
 import java.util.*;
 import java.util.concurrent.Future;
@@ -3410,6 +3415,131 @@ public final class CoreGameTests {
         }
         helper.assertTrue(first.complete() && first.children().size() == 1,
                 "the first of 300 aggregates was evicted from the expansion cache");
+        helper.succeed();
+    }
+
+    private static AggregateRecipe ironCraftingRecipe(
+            String patternId, ResourceLocation recipeId, List<GenericStack> inputs, GenericStack output) {
+        return new AggregateRecipe(patternId, recipeId, AggregatePatternKind.CRAFTING, inputs, List.of(output), 1);
+    }
+
+    /** Library with {@code 9 iron_ingot -> iron_block}, its inverse and a content duplicate of the block recipe. */
+    private static ItemStack recipeFilterAggregate(GameTestHelper helper, String machine) {
+        List<GenericStack> nineIngots = new ArrayList<>();
+        for (int slot = 0; slot < 9; slot++) {
+            nineIngots.add(stack(Items.IRON_INGOT, 1));
+        }
+        List<AggregateRecipe> recipes = List.of(
+                ironCraftingRecipe("rsf-compress", new ResourceLocation("minecraft", "iron_block"),
+                        nineIngots, stack(Items.IRON_BLOCK, 1)),
+                ironCraftingRecipe("rsf-decompress", new ResourceLocation("minecraft", "iron_ingot_from_iron_block"),
+                        List.of(stack(Items.IRON_BLOCK, 1)), stack(Items.IRON_INGOT, 9)),
+                ironCraftingRecipe("rsf-compress-copy", new ResourceLocation("aeallpattern", "rsf_iron_block_copy"),
+                        nineIngots, stack(Items.IRON_BLOCK, 1)));
+        net.minecraft.server.MinecraftServer server = helper.getLevel().getServer();
+        AggregatePatternRef ref = AggregatePatternLibrary.get(server).put(
+                server, new ResourceLocation("aeallpattern", machine),
+                "block.aeallpattern.native_pattern_test_machine", recipes);
+        ItemStack aggregate = new ItemStack(ModItems.AGGREGATE_PATTERN.get());
+        ModDataComponents.setAggregatePattern(aggregate, ref);
+        return aggregate;
+    }
+
+    private static void setRecipeFilters(ItemStack aggregate, RecipeFilterOptions filters) {
+        ModDataComponents.setAggregatePatternOptions(
+                aggregate, ModDataComponents.getAggregatePatternOptionsOrDefault(aggregate).withRecipeFilters(filters));
+    }
+
+    private static List<String> childIds(List<IPatternDetails> children) {
+        return children.stream()
+                .map(child -> child instanceof RoutingPatternMetadata metadata ? metadata.stableRouteId() : "?")
+                .toList();
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 40)
+    public static void recipeFiltersOffPublishAll(GameTestHelper helper) {
+        ItemStack aggregate = recipeFilterAggregate(helper, "rsf_off_machine");
+        List<IPatternDetails> children = AggregatePatternExpander.expand(aggregate, helper.getLevel());
+        assertValueEqual(helper, childIds(children), List.of("rsf-compress", "rsf-decompress", "rsf-compress-copy"),
+                "rules off must publish every child in library order");
+        helper.assertTrue(AggregatePatternExpander.filterResult(aggregate, helper.getLevel())
+                        == RecipeSetFilterResult.EMPTY,
+                "inactive rules must report the empty filter result");
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 40)
+    public static void keepCompressingDropsDecompress(GameTestHelper helper) {
+        ItemStack aggregate = recipeFilterAggregate(helper, "rsf_keep_compressing_machine");
+        setRecipeFilters(aggregate, new RecipeFilterOptions(ReversibleMode.KEEP_COMPRESSING, false, false));
+        List<IPatternDetails> children = AggregatePatternExpander.expand(aggregate, helper.getLevel());
+        assertValueEqual(helper, childIds(children), List.of("rsf-compress", "rsf-compress-copy"),
+                "keep-compressing must publish only the block recipes");
+        assertValueEqual(helper,
+                AggregatePatternExpander.filterResult(aggregate, helper.getLevel()).reason("rsf-decompress"),
+                ExclusionReason.REVERSIBLE, "decompress recipe was not excluded as reversible");
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 40)
+    public static void mergeDuplicatesPublishesOnce(GameTestHelper helper) {
+        ItemStack aggregate = recipeFilterAggregate(helper, "rsf_merge_machine");
+        setRecipeFilters(aggregate, new RecipeFilterOptions(ReversibleMode.OFF, true, false));
+        List<IPatternDetails> children = AggregatePatternExpander.expand(aggregate, helper.getLevel());
+        // "aeallpattern:rsf_iron_block_copy" sorts before "minecraft:iron_block".
+        assertValueEqual(helper, childIds(children), List.of("rsf-decompress", "rsf-compress-copy"),
+                "merge-duplicates must publish the block recipe once, keeping the smaller recipe id");
+        assertValueEqual(helper,
+                AggregatePatternExpander.filterResult(aggregate, helper.getLevel()).reason("rsf-compress"),
+                ExclusionReason.DUPLICATE, "larger recipe id was not excluded as duplicate");
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 40)
+    public static void deselectedCompressKeepsDecompress(GameTestHelper helper) {
+        ItemStack aggregate = recipeFilterAggregate(helper, "rsf_deselected_machine");
+        ModDataComponents.setAggregatePatternSelection(aggregate,
+                AggregatePatternSelection.ALL_ENABLED.toggled("rsf-compress").toggled("rsf-compress-copy"));
+        setRecipeFilters(aggregate, new RecipeFilterOptions(ReversibleMode.KEEP_COMPRESSING, false, false));
+        List<IPatternDetails> children = AggregatePatternExpander.expand(aggregate, helper.getLevel());
+        assertValueEqual(helper, childIds(children), List.of("rsf-decompress"),
+                "decompress recipe without a published inverse must stay published");
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 40)
+    public static void flippingRuleChangesPublishedChildren(GameTestHelper helper) {
+        ItemStack aggregate = recipeFilterAggregate(helper, "rsf_flip_machine");
+        assertValueEqual(helper, AggregatePatternExpander.expand(aggregate, helper.getLevel()).size(), 3,
+                "rules off must publish every child");
+        setRecipeFilters(aggregate, new RecipeFilterOptions(ReversibleMode.KEEP_COMPRESSING, false, false));
+        assertValueEqual(helper, childIds(AggregatePatternExpander.expand(aggregate, helper.getLevel())),
+                List.of("rsf-compress", "rsf-compress-copy"),
+                "flipping a rule returned the cached unfiltered children");
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 40)
+    public static void hiddenRecipesSkipped(GameTestHelper helper) {
+        List<AggregateRecipe> recipes = List.of(
+                new AggregateRecipe("rsf-visible", new ResourceLocation("aeallpattern", "rsf_visible"),
+                        AggregatePatternKind.PROCESSING, List.of(stack(Items.RAW_IRON, 1)), List.of(),
+                        List.of(stack(Items.IRON_INGOT, 1)), 0, 1, false),
+                new AggregateRecipe("rsf-hidden", new ResourceLocation("aeallpattern", "rsf_hidden"),
+                        AggregatePatternKind.PROCESSING, List.of(stack(Items.RAW_GOLD, 1)), List.of(),
+                        List.of(stack(Items.GOLD_INGOT, 1)), 0, 1, true));
+        net.minecraft.server.MinecraftServer server = helper.getLevel().getServer();
+        AggregatePatternRef ref = AggregatePatternLibrary.get(server).put(
+                server, new ResourceLocation("aeallpattern", "rsf_hidden_machine"),
+                "block.aeallpattern.native_pattern_test_machine", recipes);
+        ItemStack aggregate = new ItemStack(ModItems.AGGREGATE_PATTERN.get());
+        ModDataComponents.setAggregatePattern(aggregate, ref);
+        setRecipeFilters(aggregate, new RecipeFilterOptions(ReversibleMode.OFF, false, true));
+        assertValueEqual(helper, childIds(AggregatePatternExpander.expand(aggregate, helper.getLevel())),
+                List.of("rsf-visible"), "recipe with hidden ingredients was published");
+        assertValueEqual(helper,
+                AggregatePatternExpander.filterResult(aggregate, helper.getLevel()).reason("rsf-hidden"),
+                ExclusionReason.HIDDEN, "hidden recipe was not excluded as hidden");
         helper.succeed();
     }
 

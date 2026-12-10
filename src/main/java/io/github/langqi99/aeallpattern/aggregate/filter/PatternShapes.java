@@ -1,0 +1,44 @@
+package io.github.langqi99.aeallpattern.aggregate.filter;
+
+import appeng.api.crafting.IPatternDetails;
+import appeng.api.stacks.AEKey;
+import appeng.api.stacks.GenericStack;
+import io.github.langqi99.aeallpattern.aggregate.AggregatePatternKind;
+import io.github.langqi99.aeallpattern.aggregate.AggregateRecipe;
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Set;
+
+/** Describes a published aggregate child as a {@link RecipeShape} for {@link RecipeSetFilter}. */
+public final class PatternShapes {
+    private PatternShapes() {
+    }
+
+    public static RecipeShape<AEKey> of(AggregateRecipe recipe, IPatternDetails details) {
+        IPatternDetails.IInput[] sourceInputs = details.getInputs();
+        List<RecipeShape.Slot<AEKey>> inputs = new ArrayList<>(sourceInputs.length);
+        for (IPatternDetails.IInput input : sourceInputs) {
+            GenericStack[] possible = input.getPossibleInputs();
+            // Insertion order keeps the primary (first possible) input first for the cycle pass.
+            Set<AEKey> alternatives = new LinkedHashSet<>();
+            for (GenericStack stack : possible) {
+                alternatives.add(stack.what());
+            }
+            long amount = possible.length == 0 ? 0 : possible[0].amount() * input.getMultiplier();
+            inputs.add(new RecipeShape.Slot<>(alternatives, amount));
+        }
+        GenericStack[] sourceOutputs = details.getOutputs();
+        List<RecipeShape.Amount<AEKey>> outputs = new ArrayList<>(sourceOutputs.length);
+        for (GenericStack output : sourceOutputs) {
+            outputs.add(new RecipeShape.Amount<>(output.what(), output.amount()));
+        }
+        return new RecipeShape<>(
+                recipe.patternId(),
+                recipe.recipeId().toString(),
+                recipe.kind() != AggregatePatternKind.PROCESSING,
+                List.copyOf(inputs),
+                List.copyOf(outputs),
+                recipe.hiddenIngredients());
+    }
+}

@@ -2753,6 +2753,94 @@ public final class CoreGameTests {
         helper.succeed();
     }
 
+    @GameTest(template = "empty", timeoutTicks = 40)
+    public static void mekanismSawmillAdapterExecutesConditionally(GameTestHelper helper) {
+        for (String machineId : List.of("precision_sawmill", "basic_sawing_factory")) {
+            if (!assertMekanismMachineAcceptsFirstRecipe(helper, machineId, "mekanism:sawing")) {
+                helper.succeed();
+                return;
+            }
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 40)
+    public static void mekanismCombinerAdapterExecutesConditionally(GameTestHelper helper) {
+        var combiner = BuiltInRegistries.BLOCK.getOptional(new ResourceLocation("mekanism", "combiner"));
+        if (combiner.isEmpty()) {
+            helper.succeed();
+            return;
+        }
+        BlockPos pos = new BlockPos(0, 1, 0);
+        helper.setBlock(pos, combiner.get());
+        BlockEntity machine = Objects.requireNonNull(blockEntity(helper, pos));
+        var adapter = MachineAdapterRegistry.find(helper.getLevel(), machine).orElseThrow();
+        assertValueEqual(helper, adapter.id().toString(), "mekanism:combining", "wrong Mekanism adapter selected");
+        var catalog = RecipeIndexService.catalog(helper.getLevel(), machine, adapter);
+        helper.assertFalse(catalog.recipes().isEmpty(), "Mekanism combining catalog is empty");
+        RecipeSnapshot recipe = catalog.recipes().get(0);
+        assertValueEqual(helper, recipe.inputs().size(), 2, "combiner recipe must list main and extra input");
+        BindingRecord binding = bindingFor(helper, pos, adapter);
+
+        // A recipe whose extra cannot go in must leave the machine untouched.
+        List<ItemStack> broken = List.of(recipe.inputs().get(0).copy(), new ItemStack(Items.BEDROCK));
+        helper.assertFalse(adapter.insertRecipe(helper.getLevel(), binding, recipe, broken),
+                "combiner accepted a recipe whose extra input does not fit");
+        helper.assertTrue(adapter.extractAnyOutput(helper.getLevel(), binding, true).isEmpty(),
+                "failed combiner insert left items behind");
+        helper.assertFalse(adapter.isInputBlocked(helper.getLevel(), binding),
+                "failed combiner insert was not rolled back");
+
+        helper.assertTrue(adapter.insertRecipe(helper.getLevel(), binding, recipe, recipe.inputs()),
+                "combiner rejected its discovered recipe");
+        helper.assertTrue(adapter.isInputBlocked(helper.getLevel(), binding),
+                "combiner inputs did not reach the input slots");
+        helper.assertFalse(adapter.insert(helper.getLevel(), binding, recipe.inputs().get(0)),
+                "combiner accepted a lone main input");
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 40)
+    public static void mekanismBaseFactoriesBindConditionally(GameTestHelper helper) {
+        for (String factory : List.of("basic_crushing_factory", "basic_enriching_factory",
+                "basic_smelting_factory", "basic_combining_factory")) {
+            var block = BuiltInRegistries.BLOCK.getOptional(new ResourceLocation("mekanism", factory));
+            if (block.isEmpty()) {
+                helper.succeed();
+                return;
+            }
+            BlockPos pos = new BlockPos(0, 1, 0);
+            helper.setBlock(pos, block.get());
+            BlockEntity machine = Objects.requireNonNull(blockEntity(helper, pos));
+            helper.assertTrue(MachineAdapterRegistry.find(helper.getLevel(), machine).isPresent(),
+                    "no Linker adapter for mekanism:" + factory);
+        }
+        helper.succeed();
+    }
+
+    /** False when the optional machine is absent; otherwise asserts discovery and one insert. */
+    private static boolean assertMekanismMachineAcceptsFirstRecipe(
+            GameTestHelper helper, String machineId, String adapterId) {
+        var block = BuiltInRegistries.BLOCK.getOptional(new ResourceLocation("mekanism", machineId));
+        if (block.isEmpty()) {
+            return false;
+        }
+        BlockPos pos = new BlockPos(0, 1, 0);
+        helper.setBlock(pos, block.get());
+        BlockEntity machine = Objects.requireNonNull(blockEntity(helper, pos));
+        var adapter = MachineAdapterRegistry.find(helper.getLevel(), machine);
+        helper.assertTrue(adapter.isPresent(), "no Linker adapter for mekanism:" + machineId);
+        assertValueEqual(helper, adapter.orElseThrow().id().toString(), adapterId,
+                "wrong Mekanism adapter for " + machineId);
+        var catalog = RecipeIndexService.catalog(helper.getLevel(), machine, adapter.orElseThrow());
+        helper.assertFalse(catalog.recipes().isEmpty(), "Mekanism catalog is empty for " + machineId);
+        RecipeSnapshot recipe = catalog.recipes().get(0);
+        helper.assertTrue(adapter.orElseThrow().insertRecipe(helper.getLevel(),
+                        bindingFor(helper, pos, adapter.orElseThrow()), recipe, recipe.inputs()),
+                machineId + " rejected its discovered recipe");
+        return true;
+    }
+
     @GameTest(template = "empty", timeoutTicks = 80)
     public static void aggregateSelectionFiltersExpandedPatterns(GameTestHelper helper) {
         List<AggregateRecipe> recipes = List.of(

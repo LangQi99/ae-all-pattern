@@ -9,28 +9,34 @@ import io.github.langqi99.aeallpattern.recipe.RecipeFingerprint;
 import io.github.langqi99.aeallpattern.recipe.RecipeSnapshot;
 
 import java.util.*;
+import java.util.function.BiFunction;
+import java.util.function.Function;
 import java.util.function.Supplier;
 import mekanism.api.Action;
 import mekanism.api.AutomationType;
 import mekanism.api.inventory.IMekanismInventory;
 import mekanism.api.inventory.IInventorySlot;
 import mekanism.api.recipes.ItemStackToItemStackRecipe;
+import mekanism.api.recipes.ingredients.ItemStackIngredient;
 import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.crafting.Recipe;
 import net.minecraft.world.item.crafting.RecipeType;
 import net.minecraft.world.SimpleContainer;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraftforge.common.capabilities.ForgeCapabilities;
 
 /** Deterministic Mekanism one-item-input adapter using public recipe and capability APIs. */
-final class MekanismItemToItemAdapter implements MachineAdapter {
-    private static final int MAX_INGREDIENT_VARIANTS = 64;
-    private static final int MAX_PATTERNS = 4096;
+class MekanismItemToItemAdapter implements MachineAdapter {
+    static final int MAX_INGREDIENT_VARIANTS = 64;
+    static final int MAX_PATTERNS = 4096;
+    static final String INPUT_SLOT = "mekanism.common.inventory.slot.InputInventorySlot";
+    static final String OUTPUT_SLOT = "mekanism.common.inventory.slot.OutputInventorySlot";
     private final ResourceLocation id;
-    private final Supplier<RecipeType<ItemStackToItemStackRecipe>> recipeType;
+    private final SingleInputRecipes<?> recipes;
     private final boolean vanillaSmelting;
     private final String machineNamespace;
     private final String singleMachinePath;
@@ -41,17 +47,12 @@ final class MekanismItemToItemAdapter implements MachineAdapter {
             Supplier<RecipeType<ItemStackToItemStackRecipe>> recipeType,
             String singleMachinePath,
             String factorySuffix) {
-        this.id = new ResourceLocation("mekanism", idPath);
-        this.recipeType = recipeType;
-        this.vanillaSmelting = false;
-        this.machineNamespace = "mekanism";
-        this.singleMachinePath = singleMachinePath;
-        this.factorySuffix = factorySuffix;
+        this(idPath, SingleInputRecipes.itemToItem(recipeType), "mekanism", singleMachinePath, factorySuffix);
     }
 
     MekanismItemToItemAdapter(String idPath, String singleMachinePath, String factorySuffix) {
         this.id = new ResourceLocation("mekanism", idPath);
-        this.recipeType = null;
+        this.recipes = null;
         this.vanillaSmelting = true;
         this.machineNamespace = "mekanism";
         this.singleMachinePath = singleMachinePath;
@@ -64,8 +65,18 @@ final class MekanismItemToItemAdapter implements MachineAdapter {
             String machineNamespace,
             String singleMachinePath,
             String factorySuffix) {
+        this(idPath, SingleInputRecipes.itemToItem(recipeType), machineNamespace, singleMachinePath, factorySuffix);
+    }
+
+    /** {@code recipes} may be null for subclasses that discover their own recipes. */
+    MekanismItemToItemAdapter(
+            String idPath,
+            SingleInputRecipes<?> recipes,
+            String machineNamespace,
+            String singleMachinePath,
+            String factorySuffix) {
         this.id = new ResourceLocation("mekanism", idPath);
-        this.recipeType = recipeType;
+        this.recipes = recipes;
         this.vanillaSmelting = false;
         this.machineNamespace = machineNamespace;
         this.singleMachinePath = singleMachinePath;
@@ -85,8 +96,7 @@ final class MekanismItemToItemAdapter implements MachineAdapter {
     @Override
     public boolean supports(ServerLevel level, BlockEntity target) {
         ResourceLocation blockId = BuiltInRegistries.BLOCK.getKey(target.getBlockState().getBlock());
-        return blockId.getNamespace().equals(machineNamespace)
-                && (blockId.getPath().equals(singleMachinePath) || blockId.getPath().endsWith("_" + factorySuffix));
+        return MekanismMachineIds.matches(blockId, machineNamespace, singleMachinePath, factorySuffix);
     }
 
     @Override
@@ -94,14 +104,21 @@ final class MekanismItemToItemAdapter implements MachineAdapter {
         if (vanillaSmelting) {
             return discoverVanillaSmelting(level, generation);
         }
+        return discoverSingleInput(level, generation, recipes);
+    }
+
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    private <R extends Recipe<?>> RecipeCatalog discoverSingleInput(
+            ServerLevel level, long generation, SingleInputRecipes<R> reader) {
         List<RecipeSnapshot> snapshots = new ArrayList<>();
         Set<List<String>> seen = new HashSet<>();
         int filtered = 0;
-        List<ItemStackToItemStackRecipe> holders = new ArrayList<>(
-                level.getRecipeManager().getAllRecipesFor(recipeType.get()));
+        // RecipeManager wants Recipe<C> with a concrete container; Mekanism's is IgnoredIInventory.
+        List<R> holders = new ArrayList<>(level.getRecipeManager().getAllRecipesFor((RecipeType) reader.type().get()));
         holders.sort(Comparator.comparing(recipe -> recipe.getId().toString()));
-        for (ItemStackToItemStackRecipe recipe : holders) {
-            List<ItemStack> variants = recipe.getInput().getRepresentations().stream()
+        for (R recipe : holders) {
+            ItemStackIngredient ingredient = reader.input().apply(recipe);
+            List<ItemStack> variants = ingredient.getRepresentations().stream()
                     .sorted(Comparator.comparing(MekanismItemToItemAdapter::normalize))
                     .toList();
             if (variants.isEmpty() || variants.size() > MAX_INGREDIENT_VARIANTS) {
@@ -113,13 +130,13 @@ final class MekanismItemToItemAdapter implements MachineAdapter {
                     filtered++;
                     break;
                 }
-                long needed = recipe.getInput().getNeededAmount(representation);
+                long needed = ingredient.getNeededAmount(representation);
                 if (needed < 1 || needed > representation.getMaxStackSize()) {
                     filtered++;
                     continue;
                 }
                 ItemStack input = representation.copyWithCount((int) needed);
-                ItemStack output = recipe.getOutput(input).copy();
+                ItemStack output = reader.output().apply(recipe, input).copy();
                 if (output.isEmpty()) {
                     filtered++;
                     continue;
@@ -187,6 +204,11 @@ final class MekanismItemToItemAdapter implements MachineAdapter {
 
     @Override
     public boolean insert(ServerLevel level, BindingRecord binding, ItemStack stack) {
+        // Balanced direct insert first: item handlers fill the first matching slot to 64, which
+        // left every other process slot of a factory idle.
+        if (forceInsertIntoMekanismInput(level, binding, stack)) {
+            return true;
+        }
         for (Direction side : preferredFirst(binding.clickedSide())) {
             var handler = ItemHandlerTransfer.find(level, binding.target().pos(), side);
             if (ItemHandlerTransfer.insertFully(handler, stack)) {
@@ -199,7 +221,7 @@ final class MekanismItemToItemAdapter implements MachineAdapter {
                 ItemHandlerTransfer.find(level, binding.target().pos(), null), stack)) {
             return true;
         }
-        return forceInsertIntoMekanismInput(level, binding, stack);
+        return false;
     }
 
     @Override
@@ -227,7 +249,7 @@ final class MekanismItemToItemAdapter implements MachineAdapter {
         if (!(level.getBlockEntity(binding.target().pos()) instanceof IMekanismInventory inventory)) return true;
         boolean found = false;
         for (IInventorySlot slot : inventory.getInventorySlots(null)) {
-            if (isSlotType(slot, "mekanism.common.inventory.slot.InputInventorySlot")) {
+            if (isSlotType(slot, INPUT_SLOT)) {
                 found = true;
                 if (!slot.isEmpty()) return true;
             }
@@ -253,15 +275,29 @@ final class MekanismItemToItemAdapter implements MachineAdapter {
         return insertIntoInputSlots(inventory, stack.copy(), Action.EXECUTE).isEmpty();
     }
 
-    private static ItemStack insertIntoInputSlots(
+    /**
+     * Inserts into the machine's input slots, spreading over a factory's process slots: the least
+     * filled input slot that accepts the item is tried first (stable, so SIMULATE and EXECUTE pick
+     * the same slots). Other non-output slots follow, as before.
+     */
+    static ItemStack insertIntoInputSlots(
             IMekanismInventory inventory, ItemStack stack, Action action) {
-        ItemStack remainder = stack;
+        List<IInventorySlot> inputs = new ArrayList<>();
+        List<IInventorySlot> others = new ArrayList<>();
         for (IInventorySlot slot : inventory.getInventorySlots(null)) {
-            if (remainder.isEmpty()) {
-                break;
+            if (isSlotType(slot, INPUT_SLOT)) {
+                inputs.add(slot);
+            } else if (!isSlotType(slot, OUTPUT_SLOT)) {
+                others.add(slot);
             }
-            if (isSlotType(slot, "mekanism.common.inventory.slot.InputInventorySlot")
-                    || !isSlotType(slot, "mekanism.common.inventory.slot.OutputInventorySlot")) {
+        }
+        inputs.sort(Comparator.comparingInt(IInventorySlot::getCount));
+        ItemStack remainder = stack;
+        for (List<IInventorySlot> group : List.of(inputs, others)) {
+            for (IInventorySlot slot : group) {
+                if (remainder.isEmpty()) {
+                    return remainder;
+                }
                 remainder = slot.insertItem(remainder, action, AutomationType.MANUAL);
             }
         }
@@ -276,7 +312,7 @@ final class MekanismItemToItemAdapter implements MachineAdapter {
             return ItemStack.EMPTY;
         }
         for (IInventorySlot slot : inventory.getInventorySlots(null)) {
-            if (isSlotType(slot, "mekanism.common.inventory.slot.OutputInventorySlot") && !slot.isEmpty()) {
+            if (isSlotType(slot, OUTPUT_SLOT) && !slot.isEmpty()) {
                 ItemStack extracted = slot.extractItem(
                         slot.getCount(), simulate ? Action.SIMULATE : Action.EXECUTE, AutomationType.MANUAL);
                 if (!extracted.isEmpty()) {
@@ -287,7 +323,7 @@ final class MekanismItemToItemAdapter implements MachineAdapter {
         return ItemStack.EMPTY;
     }
 
-    private static boolean isSlotType(IInventorySlot slot, String className) {
+    static boolean isSlotType(IInventorySlot slot, String className) {
         for (Class<?> type = slot.getClass(); type != null; type = type.getSuperclass()) {
             if (type.getName().equals(className)) {
                 return true;
@@ -307,7 +343,23 @@ final class MekanismItemToItemAdapter implements MachineAdapter {
         return directions;
     }
 
-    private static String normalize(ItemStack stack) {
+    /**
+     * How to read one Mekanism recipe type whose only item input is a single ingredient, so the
+     * crusher's {@code ItemStackToItemStackRecipe} and the sawmill's {@code SawmillRecipe} share
+     * one discovery loop.
+     */
+    record SingleInputRecipes<R extends Recipe<?>>(
+            Supplier<RecipeType<R>> type,
+            Function<R, ItemStackIngredient> input,
+            BiFunction<R, ItemStack, ItemStack> output) {
+        static SingleInputRecipes<ItemStackToItemStackRecipe> itemToItem(
+                Supplier<RecipeType<ItemStackToItemStackRecipe>> type) {
+            return new SingleInputRecipes<>(type, ItemStackToItemStackRecipe::getInput,
+                    ItemStackToItemStackRecipe::getOutput);
+        }
+    }
+
+    static String normalize(ItemStack stack) {
         return AEItemKey.of(stack) + "*" + stack.getCount();
     }
 }

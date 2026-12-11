@@ -34,6 +34,8 @@ public final class VirtualCraftingProvider implements ICraftingProvider {
     private final IncomingBuffer buffer;
     private volatile List<IPatternDetails> patterns = List.of();
     private Map<VirtualPatternDetails, PatternRoute> routes = Map.of();
+    /** Routes per recipe (stable key covers adapter, recipe, inputs and outputs): same-recipe machines. */
+    private Map<String, List<PatternRoute>> siblings = Map.of();
     private long catalogGeneration;
     private boolean lastAvailable;
     private RefreshJob refreshJob;
@@ -54,9 +56,8 @@ public final class VirtualCraftingProvider implements ICraftingProvider {
             PerformanceMetrics.pushRejected();
             return false;
         }
-        PatternRoute route = routes.get(virtual);
-        if (route == null || !buffer.canAccept(route.binding.bindingId(),
-                route.stableKey(), linker.getOperationOptions().allowsParallelQueue())) {
+        PatternRoute requested = routes.get(virtual);
+        if (requested == null) {
             PerformanceMetrics.pushRejected();
             return false;
         }
@@ -65,25 +66,61 @@ public final class VirtualCraftingProvider implements ICraftingProvider {
             PerformanceMetrics.pushRejected();
             return false;
         }
-
-        if (!routeStillValid(route)) {
-            refresh();
+        PatternRoute route = leastLoadedAccepting(requested);
+        if (route == null) {
             PerformanceMetrics.pushRejected();
             return false;
-        }
-        if (linker.getOperationOptions().blocking()) {
-            var targetLevel = ((ServerLevel) linker.getLevel()).getServer().getLevel(route.binding.target().dimension());
-            var adapter = MachineAdapterRegistry.byId(ResourceLocation.tryParse(route.binding.adapterId()));
-            if (targetLevel == null || adapter.isEmpty()
-                    || adapter.get().isInputBlocked(targetLevel, route.binding)) {
-                PerformanceMetrics.pushRejected();
-                return false;
-            }
         }
         route.enqueue(buffer, inputs, linker.getOperationOptions().allowsParallelQueue());
         linker.saveChanges();
         PerformanceMetrics.pushAccepted();
         return true;
+    }
+
+    /**
+     * Load balancing: AE2 pushes a craft to one machine's pattern, but every bound machine with the
+     * same recipe can run it. The craft goes to the least loaded of them that can take it now (ties
+     * keep the requested machine), so N factories share one big request instead of one doing all.
+     */
+    private PatternRoute leastLoadedAccepting(PatternRoute requested) {
+        List<PatternRoute> group = siblings.getOrDefault(requested.stableKey(), List.of(requested));
+        List<PatternRoute> candidates = new ArrayList<>(group.size());
+        candidates.add(requested);
+        for (PatternRoute sibling : group) {
+            if (sibling != requested) {
+                candidates.add(sibling);
+            }
+        }
+        if (candidates.size() > 1) {
+            candidates.sort(java.util.Comparator.comparingInt(candidate -> buffer.load(candidate.binding.bindingId())));
+        }
+        boolean parallel = linker.getOperationOptions().allowsParallelQueue();
+        boolean stale = false;
+        for (PatternRoute candidate : candidates) {
+            if (!buffer.canAccept(candidate.binding.bindingId(), candidate.stableKey(), parallel)) {
+                continue;
+            }
+            if (!routeStillValid(candidate)) {
+                stale = true;
+                continue;
+            }
+            if (linker.getOperationOptions().blocking()) {
+                var targetLevel = ((ServerLevel) linker.getLevel()).getServer().getLevel(candidate.binding.target().dimension());
+                var adapter = MachineAdapterRegistry.byId(ResourceLocation.tryParse(candidate.binding.adapterId()));
+                if (targetLevel == null || adapter.isEmpty()
+                        || adapter.get().isInputBlocked(targetLevel, candidate.binding)) {
+                    continue;
+                }
+            }
+            if (stale) {
+                refresh();
+            }
+            return candidate;
+        }
+        if (stale) {
+            refresh();
+        }
+        return null;
     }
 
     @Override
@@ -186,6 +223,12 @@ public final class VirtualCraftingProvider implements ICraftingProvider {
         Set<BindingPatternKey> oldKeys = routes.keySet().stream().map(VirtualPatternDetails::key).collect(java.util.stream.Collectors.toSet());
         Set<BindingPatternKey> newKeys = rebuilt.keySet().stream().map(VirtualPatternDetails::key).collect(java.util.stream.Collectors.toSet());
         routes = Map.copyOf(rebuilt);
+        Map<String, List<PatternRoute>> grouped = new java.util.HashMap<>();
+        for (PatternRoute route : rebuilt.values()) {
+            grouped.computeIfAbsent(route.stableKey(), ignored -> new ArrayList<>()).add(route);
+        }
+        grouped.replaceAll((key, list) -> List.copyOf(list));
+        siblings = Map.copyOf(grouped);
         patterns = List.copyOf(new ArrayList<>(rebuilt.keySet()));
         catalogGeneration = RecipeIndexService.generation();
         int diffSize = com.google.common.collect.Sets.symmetricDifference(oldKeys, newKeys).size();

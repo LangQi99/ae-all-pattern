@@ -11,6 +11,8 @@ public final class AeAllPatternCommonConfig {
     public static final ForgeConfigSpec SPEC;
     public static final ForgeConfigSpec.IntValue LINKER_MAX_BINDING_DISTANCE;
     public static final ForgeConfigSpec.BooleanValue LINKER_ALLOW_CROSS_DIMENSION;
+    public static final ForgeConfigSpec.DoubleValue LINKER_THROTTLE_MIN_TPS;
+    public static final ForgeConfigSpec.IntValue LINKER_THROTTLE_WINDOW_SECONDS;
     public static final ForgeConfigSpec.IntValue SELECTION_DISPLAY_LIMIT;
     public static final ForgeConfigSpec.IntValue AGGREGATE_RECIPE_LIMIT;
     public static final ForgeConfigSpec.IntValue TAG_EXPANSION_LIMIT;
@@ -26,6 +28,15 @@ public final class AeAllPatternCommonConfig {
         LINKER_ALLOW_CROSS_DIMENSION = builder
                 .comment("Whether a linker may bind machines in another dimension. Cross-dimension bindings ignore distance.")
                 .define("allowCrossDimension", true);
+        LINKER_THROTTLE_MIN_TPS = builder
+                .comment("Linkers feed every bound machine without a per-tick limit while the server keeps up.",
+                        "When the TPS stays below this value for throttleWindowSeconds, linker work per tick halves",
+                        "(again after each further low window, down to a floor). It doubles back once the TPS has been",
+                        "at least this value + 1 for a window. 0 disables throttling.")
+                .defineInRange("throttleMinTps", 18.0, 0.0, 20.0);
+        LINKER_THROTTLE_WINDOW_SECONDS = builder
+                .comment("How long the TPS must stay low (or recovered) before the linker throttle changes one step.")
+                .defineInRange("throttleWindowSeconds", 10, 1, 600);
         builder.pop();
         builder.push("patternSelection");
         SELECTION_DISPLAY_LIMIT = builder.defineInRange("displayLimit", 1024, 1, 16384);
@@ -73,6 +84,21 @@ public final class AeAllPatternCommonConfig {
         } catch (IllegalStateException notLoaded) {
             return AGGREGATE_EXPANSION_CACHE_ENTRIES.getDefault();
         }
+    }
+
+    /** Feeds the linker throttle once per server tick; no-op while the config is not loaded. */
+    public static void tickLinkerThrottle(double averageTickMillis, long tick) {
+        double minTps;
+        int windowSeconds;
+        try {
+            minTps = LINKER_THROTTLE_MIN_TPS.get();
+            windowSeconds = LINKER_THROTTLE_WINDOW_SECONDS.get();
+        } catch (IllegalStateException notLoaded) {
+            return;
+        }
+        // 0 TPS threshold: never low, so the governor stays unbounded.
+        io.github.langqi99.aeallpattern.linker.LinkerThroughputGovernor.tickServer(
+                minTps <= 0 ? 0 : averageTickMillis, tick, Math.max(1.0, minTps), windowSeconds * 20L);
     }
 
     public static boolean isAggregateRecipeLimitValid(int value) {

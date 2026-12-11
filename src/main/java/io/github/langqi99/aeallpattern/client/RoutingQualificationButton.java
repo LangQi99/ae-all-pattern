@@ -48,7 +48,13 @@ public final class RoutingQualificationButton extends AbstractWidget implements 
                 ? "gui.aeallpattern.routing.qualification_on"
                 : "gui.aeallpattern.routing.qualification_off");
         int color = value ? 0xFF303044 : 0xFF666674;
-        graphics.drawString(font, label, getX() + 19, getY() + 3, color, false);
+        // Never let the label run into the state text; the tooltip carries the full name.
+        int labelWidth = Math.max(0, width - 19 - 4 - font.width(state) - 4);
+        String fullLabel = label.getString();
+        String visibleLabel = font.width(fullLabel) <= labelWidth
+                ? fullLabel
+                : font.plainSubstrByWidth(fullLabel, Math.max(0, labelWidth - font.width("…"))) + "…";
+        graphics.drawString(font, visibleLabel, getX() + 19, getY() + 3, color, false);
         graphics.drawString(font, state, getX() + width - 4 - font.width(state), getY() + 3, color, false);
     }
 

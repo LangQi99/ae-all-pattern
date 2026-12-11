@@ -142,3 +142,14 @@ Neo ECO pattern bus, PackagedAuto packaging provider, Crazy Pattern Provider, ME
 | F4 | OmniSequence batch query (Task N6, issue #45) | Query a pattern batch with many OmniSequence providers on the server | Server does not stall (check tick time / no watchdog) | | n/a |
 | F5 | `/reload` during a running JEI/EMI scan (Task 5 H6) | Start a generator scan, run `/reload` in the middle | No crash; scan finishes or aborts cleanly | | n/a |
 | F5b | Double-click during an EMI scan | Start a generator scan with EMI loaded, right-click the machine again before it finishes | Second click shows the scan-in-progress message; no second (JEI) scan starts | | n/a |
+
+### G. Linker: Mekanism machines and dispatch speed
+
+| # | Check | How | Expected | Result | Log |
+| --- | --- | --- | --- | --- | --- |
+| G1 | Mekanism Combiner | Bind a Combiner (and a combining factory) to a linker, order a combiner output | Binding succeeds; main item and cobblestone land in the machine together; output returns to ME | | |
+| G2 | Precision Sawmill | Bind a sawmill/sawing factory, order planks | Binding succeeds; planks return, sawdust (chance output) also returns via auto-return | | |
+| G3 | Mekanism Extras factory | Bind e.g. an absolute crushing/smelting/enriching factory | Binding succeeds (was "unsupported" before) and crafts run | | |
+| G4 | Alternating recipes ramp up | Smart batching on, order two different recipes for one machine at the same time | Dispatch grows beyond 1-2 per tick for both recipes (watch the machine fill faster than before) | | |
+| G5 | Max/tick button | Linker GUI, left/right click "Max/tick" | Steps 1,2,4,…,64 and back; with 4, a machine never receives more than 4 crafts of a recipe per round; value survives a world reload | | |
+| G6 | Interval button | Linker GUI, set "Interval" to 20 t | Crafts are handed over once per second; outputs still return continuously; value survives a world reload | | |

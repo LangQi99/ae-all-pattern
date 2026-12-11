@@ -1,5 +1,6 @@
 package io.github.langqi99.aeallpattern.gametest;
 
+import appeng.api.networking.IGrid;
 import appeng.api.networking.GridFlags;
 import appeng.api.config.Actionable;
 import appeng.api.crafting.IPatternDetails;
@@ -658,6 +659,53 @@ public final class CoreGameTests {
                 helper.succeed();
             }, 0);
         });
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 100)
+    public static void cachedRouterMatchesUncachedAfterJoinAndLeave(GameTestHelper helper) {
+        BlockPos r1Pos = new BlockPos(3, 1, 2);
+        BlockPos r2Pos = new BlockPos(2, 1, 2);
+        helper.setBlock(r1Pos, ModBlocks.TIANSHU_PATTERN_SELECTOR.get());
+        helper.setBlock(r1Pos.east(), AEBlocks.CREATIVE_ENERGY_CELL.block());
+        helper.runAfterDelay(10, () -> {
+            TianshuPatternSelectorBlockEntity r1 = Objects.requireNonNull(blockEntity(helper, r1Pos));
+            helper.assertTrue(r1.isRouterOnline(), "powered Tianshu router did not come online");
+            IGrid grid = Objects.requireNonNull(r1.getGrid());
+            assertRouterMatchesUncached(helper, grid, r1, "single router");
+
+            long before = TianshuRoutingPolicies.routerRecomputations();
+            for (int i = 0; i < 50; i++) {
+                TianshuRoutingPolicies.findRouter(grid);
+            }
+            assertValueEqual(helper, TianshuRoutingPolicies.routerRecomputations(), before,
+                    "repeated router queries recomputed instead of using the cache");
+
+            helper.setBlock(r2Pos, ModBlocks.TIANSHU_PATTERN_SELECTOR.get());
+            helper.runAfterDelay(10, () -> {
+                TianshuPatternSelectorBlockEntity r2 = Objects.requireNonNull(blockEntity(helper, r2Pos));
+                helper.assertTrue(r2.isRouterOnline(), "second Tianshu router did not come online");
+                assertRouterMatchesUncached(helper, grid, r2, "joined router with smaller position");
+                helper.setBlock(r2Pos, Blocks.AIR);
+                assertRouterMatchesUncached(helper, grid, r1, "after the smaller router left");
+                helper.setBlock(r1Pos, Blocks.AIR);
+                assertRouterMatchesUncached(helper, grid, null, "after every router left");
+                helper.succeed();
+            });
+        });
+    }
+
+    private static void assertRouterMatchesUncached(
+            GameTestHelper helper, IGrid grid, TianshuPatternSelectorBlockEntity expected, String label) {
+        TianshuPatternSelectorBlockEntity uncached = grid.getActiveMachines(TianshuPatternSelectorBlockEntity.class)
+                .stream()
+                .min(java.util.Comparator
+                        .comparing((TianshuPatternSelectorBlockEntity router) ->
+                                router.getLevel() == null ? "" : router.getLevel().dimension().location().toString())
+                        .thenComparingLong(router -> router.getBlockPos().asLong()))
+                .orElse(null);
+        helper.assertTrue(uncached == expected, label + ": uncached reference differs from expectation");
+        helper.assertTrue(TianshuRoutingPolicies.findRouter(grid) == uncached,
+                label + ": cached router differs from the uncached computation");
     }
 
     private static void withPoweredRouter(

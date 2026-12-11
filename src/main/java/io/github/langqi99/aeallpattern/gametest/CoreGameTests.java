@@ -673,11 +673,11 @@ public final class CoreGameTests {
             IGrid grid = Objects.requireNonNull(r1.getGrid());
             assertRouterMatchesUncached(helper, grid, r1, "single router");
 
-            long before = TianshuRoutingPolicies.routerRecomputations();
+            long before = TianshuRoutingPolicies.routerRecomputations(grid);
             for (int i = 0; i < 50; i++) {
                 TianshuRoutingPolicies.findRouter(grid);
             }
-            assertValueEqual(helper, TianshuRoutingPolicies.routerRecomputations(), before,
+            assertValueEqual(helper, TianshuRoutingPolicies.routerRecomputations(grid), before,
                     "repeated router queries recomputed instead of using the cache");
 
             helper.setBlock(r2Pos, ModBlocks.TIANSHU_PATTERN_SELECTOR.get());
@@ -689,6 +689,46 @@ public final class CoreGameTests {
                 assertRouterMatchesUncached(helper, grid, r1, "after the smaller router left");
                 helper.setBlock(r1Pos, Blocks.AIR);
                 assertRouterMatchesUncached(helper, grid, null, "after every router left");
+                helper.succeed();
+            });
+        });
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 100)
+    public static void cachedRouterSurvivesGridMergeWithoutRouterStateEvent(GameTestHelper helper) {
+        BlockPos cellA = new BlockPos(1, 1, 2);
+        BlockPos bridge = new BlockPos(2, 1, 2);
+        BlockPos routerPos = new BlockPos(3, 1, 2);
+        BlockPos cellB = new BlockPos(4, 1, 2);
+        helper.setBlock(cellA, AEBlocks.CREATIVE_ENERGY_CELL.block());
+        helper.setBlock(routerPos, ModBlocks.TIANSHU_PATTERN_SELECTOR.get());
+        helper.setBlock(cellB, AEBlocks.CREATIVE_ENERGY_CELL.block());
+        helper.runAfterDelay(10, () -> {
+            TianshuPatternSelectorBlockEntity router = Objects.requireNonNull(blockEntity(helper, routerPos));
+            helper.assertTrue(router.isRouterOnline(), "powered Tianshu router did not come online");
+            appeng.blockentity.grid.AENetworkBlockEntity a = Objects.requireNonNull(blockEntity(helper, cellA));
+            IGrid gridA = Objects.requireNonNull(a.getMainNode().getGrid());
+            IGrid gridR = Objects.requireNonNull(router.getGrid());
+            helper.assertTrue(gridA != gridR, "test setup: grids were already merged");
+            helper.assertTrue(TianshuRoutingPolicies.findRouter(gridA) == null, "grid without router found one");
+            helper.assertTrue(TianshuRoutingPolicies.findRouter(gridR) == router, "router grid lost its router");
+
+            helper.setBlock(bridge, AEBlocks.CREATIVE_ENERGY_CELL.block());
+            // AE2 joins the new node into the grid on a later tick, so the stale window cannot be hit
+            // deterministically here; query on every tick until the merge and require the right answer after it.
+            for (int tick = 1; tick <= 20; tick++) {
+                helper.runAfterDelay(tick, () -> {
+                    IGrid current = a.getMainNode().getGrid();
+                    if (current != null && current == router.getGrid()) {
+                        helper.assertTrue(TianshuRoutingPolicies.findRouter(current) == router,
+                                "cached grid result was stale after a grid merge");
+                    }
+                });
+            }
+            helper.runAfterDelay(25, () -> {
+                helper.assertTrue(a.getMainNode().getGrid() == router.getGrid(), "grids did not merge");
+                helper.assertTrue(TianshuRoutingPolicies.findRouter(a.getMainNode().getGrid()) == router,
+                        "merged grid did not resolve the router");
                 helper.succeed();
             });
         });

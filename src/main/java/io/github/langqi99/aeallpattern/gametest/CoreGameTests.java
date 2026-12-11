@@ -3574,16 +3574,148 @@ public final class CoreGameTests {
         helper.succeed();
     }
 
-    @GameTest(template = "empty", timeoutTicks = 40)
+    @GameTest(template = "empty", timeoutTicks = 400)
     public static void expandFirstColdCacheSkipsExcludedDuplicate(GameTestHelper helper) {
         ItemStack aggregate = recipeFilterAggregate(helper, "rsf_first_machine");
         setRecipeFilters(aggregate, new RecipeFilterOptions(ReversibleMode.OFF, true, false));
         // Cold cache: nothing has expanded this aggregate yet; rsf-compress is the excluded duplicate.
-        IPatternDetails first = AggregatePatternExpander.expandFirst(aggregate, helper.getLevel());
+        AggregatePatternExpander.setSynchronous(false);
+        try {
+            helper.assertTrue(AggregatePatternExpander.expandFirst(aggregate, helper.getLevel()) == null,
+                    "expandFirst on a cold cache with an active rule must not expand synchronously");
+            boolean[] completed = {false};
+            AggregatePatternExpander.expandScheduledWithStatus(aggregate, helper.getLevel(), () -> completed[0] = true);
+            helper.assertTrue(tickExpansionsUntil(helper, () -> completed[0]), "scheduled expansion never completed");
+            IPatternDetails first = AggregatePatternExpander.expandFirst(aggregate, helper.getLevel());
+            helper.assertTrue(first instanceof RoutingPatternMetadata,
+                    "expandFirst returned no child after the expansion completed");
+            assertValueEqual(helper, ((RoutingPatternMetadata) first).stableRouteId(), "rsf-decompress",
+                    "expandFirst returned the excluded duplicate");
+        } finally {
+            AggregatePatternExpander.setSynchronous(true);
+        }
+        // Synchronous mode keeps the immediate full analysis on a cold cache.
+        ItemStack sync = recipeFilterAggregate(helper, "rsf_first_sync_machine");
+        setRecipeFilters(sync, new RecipeFilterOptions(ReversibleMode.OFF, true, false));
+        IPatternDetails first = AggregatePatternExpander.expandFirst(sync, helper.getLevel());
         helper.assertTrue(first instanceof RoutingPatternMetadata,
                 "expandFirst returned no child for a library with publishable recipes");
         assertValueEqual(helper, ((RoutingPatternMetadata) first).stableRouteId(), "rsf-decompress",
                 "expandFirst on a cold cache returned the excluded duplicate");
+        helper.succeed();
+    }
+
+    /** {@link #recipeFilterAggregate} recipes followed by enough distinct fillers to span several scheduled ticks. */
+    private static ItemStack recipeFilterAggregateWithFillers(GameTestHelper helper, String machine, int fillers) {
+        List<GenericStack> nineIngots = new ArrayList<>();
+        for (int slot = 0; slot < 9; slot++) {
+            nineIngots.add(stack(Items.IRON_INGOT, 1));
+        }
+        List<AggregateRecipe> recipes = new ArrayList<>(List.of(
+                ironCraftingRecipe("rsf-compress", new ResourceLocation("minecraft", "iron_block"),
+                        nineIngots, stack(Items.IRON_BLOCK, 1)),
+                ironCraftingRecipe("rsf-decompress", new ResourceLocation("minecraft", "iron_ingot_from_iron_block"),
+                        List.of(stack(Items.IRON_BLOCK, 1)), stack(Items.IRON_INGOT, 9)),
+                ironCraftingRecipe("rsf-compress-copy", new ResourceLocation("aeallpattern", "rsf_iron_block_copy"),
+                        nineIngots, stack(Items.IRON_BLOCK, 1))));
+        for (int index = 0; index < fillers; index++) {
+            recipes.add(new AggregateRecipe(
+                    "rsf-filler-" + machine + "-" + index,
+                    new ResourceLocation("aeallpattern", "rsf_filler_" + machine + "_" + index),
+                    AggregatePatternKind.PROCESSING,
+                    List.of(stack(Items.COBBLESTONE, index + 1)),
+                    List.of(stack(Items.GRAVEL, 1)),
+                    1));
+        }
+        net.minecraft.server.MinecraftServer server = helper.getLevel().getServer();
+        AggregatePatternRef ref = AggregatePatternLibrary.get(server).put(
+                server, new ResourceLocation("aeallpattern", machine),
+                "block.aeallpattern.native_pattern_test_machine", recipes);
+        ItemStack aggregate = new ItemStack(ModItems.AGGREGATE_PATTERN.get());
+        ModDataComponents.setAggregatePattern(aggregate, ref);
+        return aggregate;
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 400)
+    public static void decodeColdWithRuleReturnsPendingMarker(GameTestHelper helper) {
+        ItemStack aggregate = recipeFilterAggregate(helper, "rsf_pending_decode_machine");
+        setRecipeFilters(aggregate, new RecipeFilterOptions(ReversibleMode.OFF, true, false));
+        AggregatePatternExpander.setSynchronous(false);
+        try {
+            IPatternDetails decoded = PatternDetailsHelper.decodePattern(aggregate.copy(), helper.getLevel());
+            helper.assertTrue(decoded instanceof AggregatePatternMarkerDetails marker
+                            && marker.isPending() && marker.isPlaceholder(),
+                    "cold decode with an active rule did not return a pending placeholder marker");
+            boolean[] completed = {false};
+            AggregatePatternExpander.ScheduledExpansion status = AggregatePatternExpander.expandScheduledWithStatus(
+                    aggregate, helper.getLevel(), () -> completed[0] = true);
+            helper.assertTrue(!status.complete(), "cold decode expanded the whole aggregate synchronously");
+            helper.assertTrue(tickExpansionsUntil(helper, () -> completed[0]), "scheduled expansion never completed");
+            IPatternDetails warm = PatternDetailsHelper.decodePattern(aggregate.copy(), helper.getLevel());
+            helper.assertTrue(warm instanceof AggregatePatternMarkerDetails marker
+                            && !marker.isPlaceholder() && !marker.isPending()
+                            && marker.delegate() instanceof RoutingPatternMetadata metadata
+                            && metadata.stableRouteId().equals("rsf-decompress"),
+                    "warm decode did not return the first kept child");
+        } finally {
+            AggregatePatternExpander.setSynchronous(true);
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 400)
+    public static void partialChildrenHiddenWhileRuleActive(GameTestHelper helper) {
+        ItemStack aggregate = recipeFilterAggregateWithFillers(helper, "rsf_partial_hidden_machine", 300);
+        setRecipeFilters(aggregate, new RecipeFilterOptions(ReversibleMode.OFF, true, false));
+        AggregatePatternExpander.setSynchronous(false);
+        try {
+            boolean[] completed = {false};
+            AggregatePatternExpander.ScheduledExpansion started = AggregatePatternExpander.expandScheduledWithStatus(
+                    aggregate, helper.getLevel(), () -> completed[0] = true);
+            helper.assertTrue(!started.complete(), "cold scheduled expansion must not complete in the calling tick");
+            int ticks = 0;
+            while (!completed[0] && ticks++ < 400) {
+                AggregatePatternExpander.tickServer(helper.getLevel().getServer());
+                if (completed[0]) {
+                    break;
+                }
+                AggregatePatternExpander.ScheduledExpansion partial = AggregatePatternExpander.expandScheduledWithStatus(
+                        aggregate, helper.getLevel(), null);
+                helper.assertTrue(!partial.complete() && partial.children().isEmpty(),
+                        "unfiltered partial children leaked while a recipe set rule is active");
+            }
+            helper.assertTrue(completed[0], "scheduled expansion never completed");
+            helper.assertTrue(ticks > 1, "expansion finished in one tick; the partial state was never observed");
+            AggregatePatternExpander.ScheduledExpansion done = AggregatePatternExpander.expandScheduledWithStatus(
+                    aggregate, helper.getLevel(), null);
+            helper.assertTrue(done.complete(), "completed scheduled expansion reported incomplete");
+            List<String> ids = childIds(done.children());
+            assertValueEqual(helper, ids.size(), 302, "completed expansion did not publish the filtered children");
+            assertValueEqual(helper, ids.subList(0, 2), List.of("rsf-decompress", "rsf-compress-copy"),
+                    "completed expansion did not keep the filtered rsf children in order");
+            helper.assertFalse(ids.contains("rsf-compress"), "excluded duplicate was published");
+        } finally {
+            AggregatePatternExpander.setSynchronous(true);
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 40)
+    public static void decodeColdWithoutRuleKeepsFirstChildMarker(GameTestHelper helper) {
+        ItemStack aggregate = recipeFilterAggregate(helper, "rsf_no_rule_decode_machine");
+        AggregatePatternExpander.setSynchronous(false);
+        IPatternDetails decoded;
+        try {
+            decoded = PatternDetailsHelper.decodePattern(aggregate.copy(), helper.getLevel());
+        } finally {
+            AggregatePatternExpander.setSynchronous(true);
+        }
+        helper.assertTrue(decoded instanceof AggregatePatternMarkerDetails marker
+                        && !marker.isPlaceholder() && !marker.isPending(),
+                "rules off must decode a cold aggregate to a normal marker");
+        IPatternDetails expectedFirst = AggregatePatternExpander.expand(aggregate, helper.getLevel()).get(0);
+        assertValueEqual(helper, ((AggregatePatternMarkerDetails) decoded).delegate(), expectedFirst,
+                "rules off must keep the first child of the full expansion as the marker delegate");
         helper.succeed();
     }
 

@@ -36,13 +36,16 @@ public final class VirtualCraftingProvider implements ICraftingProvider {
     private Map<VirtualPatternDetails, PatternRoute> routes = Map.of();
     /** Routes per recipe (stable key covers adapter, recipe, inputs and outputs): same-recipe machines. */
     private Map<String, List<PatternRoute>> siblings = Map.of();
-    /** Distinct route stable keys per bound machine, for the per-machine busy check. */
-    private Map<java.util.UUID, Set<String>> routeKeysByBinding = Map.of();
-    /** {@link #isBusy()} answer, valid while buffer work, route set and parallel option are unchanged. */
-    private boolean busyCacheValid;
-    private boolean busyCached;
-    private int busyCacheWorkVersion;
-    private boolean busyCacheParallel;
+    /**
+     * Distinct route stable keys per bound machine, for the per-machine busy check. Replaced (never
+     * mutated) on every commit, so its identity also identifies the route set.
+     */
+    private volatile Map<java.util.UUID, Set<String>> routeKeysByBinding = Map.of();
+    /**
+     * Last {@link #isBusy()} answer with everything it depends on. One immutable record in one
+     * volatile field, so AE's crafting-calculator thread never sees a torn or stale-keyed answer.
+     */
+    private volatile BusySnapshot busySnapshot;
     private long catalogGeneration;
     private boolean lastAvailable;
     private RefreshJob refreshJob;
@@ -132,28 +135,35 @@ public final class VirtualCraftingProvider implements ICraftingProvider {
 
     @Override
     public boolean isBusy() {
-        if (routes.isEmpty()) {
+        Map<java.util.UUID, Set<String>> routeKeys = routeKeysByBinding;
+        if (routeKeys.isEmpty()) {
             return true;
         }
         // AE2 and batch mods poll this many times per tick: recompute only when the answer may change.
         boolean parallel = linker.getOperationOptions().allowsParallelQueue();
         int workVersion = buffer.workVersion();
-        if (busyCacheValid && busyCacheWorkVersion == workVersion && busyCacheParallel == parallel) {
-            return busyCached;
+        BusySnapshot cached = busySnapshot;
+        if (cached != null && cached.routeKeys == routeKeys
+                && cached.workVersion == workVersion && cached.parallel == parallel) {
+            return cached.busy;
         }
         // Same as "no route can accept": one O(1) check per machine over its routes' keys.
         boolean busy = true;
-        for (var entry : routeKeysByBinding.entrySet()) {
+        for (var entry : routeKeys.entrySet()) {
             if (buffer.canAcceptAny(entry.getKey(), entry.getValue(), parallel)) {
                 busy = false;
                 break;
             }
         }
-        busyCached = busy;
-        busyCacheWorkVersion = workVersion;
-        busyCacheParallel = parallel;
-        busyCacheValid = true;
+        // Only the server thread, which owns buffer and routes, publishes; other callers just compute.
+        if (linker.getLevel() instanceof ServerLevel serverLevel && serverLevel.getServer().isSameThread()) {
+            busySnapshot = new BusySnapshot(routeKeys, workVersion, parallel, busy);
+        }
         return busy;
+    }
+
+    private record BusySnapshot(
+            Map<java.util.UUID, Set<String>> routeKeys, int workVersion, boolean parallel, boolean busy) {
     }
 
     public long catalogGeneration() {
@@ -259,8 +269,8 @@ public final class VirtualCraftingProvider implements ICraftingProvider {
                     .add(route.stableKey());
         }
         keysByBinding.replaceAll((key, set) -> Set.copyOf(set));
+        // A new map identity invalidates any cached busy answer of the previous route set.
         routeKeysByBinding = Map.copyOf(keysByBinding);
-        busyCacheValid = false;
         patterns = List.copyOf(new ArrayList<>(rebuilt.keySet()));
         catalogGeneration = RecipeIndexService.generation();
         int diffSize = com.google.common.collect.Sets.symmetricDifference(oldKeys, newKeys).size();

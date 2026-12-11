@@ -460,12 +460,16 @@ public final class LinkerOperationGameTests {
         serial.enqueue(f.binding, "iron", f.recipe, List.of(new ItemStack(Items.RAW_IRON)), ingot, 200, true);
         serial.enqueue(f.binding, "iron", f.recipe, List.of(new ItemStack(Items.RAW_IRON)), ingot, 200, true);
         serial.enqueue(b, "iron", f.recipe, List.of(named("B1")), ingot, 200, true);
-        f.linker.setOperationOptions(new LinkerOperationOptions(true, true, true));
+        f.linker.setOperationOptions(new LinkerOperationOptions(true, true, false));
         serial.tick(level, f.linker);
         helper.assertTrue(f.furnace.getItem(0).getCount() == 1 && queueLabels(serial).equals(List.of("A", "B1")),
                 "blocking first round: " + f.furnace.getItem(0) + " " + queueLabels(serial));
+        // Input consumed but output waiting: the craft stays in flight and the input is not blocked,
+        // so only the busy check keeps the second A entry back.
+        f.furnace.setItem(0, ItemStack.EMPTY);
+        f.furnace.setItem(2, new ItemStack(Items.IRON_INGOT));
         serial.tick(level, f.linker);
-        helper.assertTrue(f.furnace.getItem(0).getCount() == 1 && queueLabels(serial).equals(List.of("A", "B1")),
+        helper.assertTrue(f.furnace.getItem(0).isEmpty() && queueLabels(serial).equals(List.of("A", "B1")),
                 "busy machine took another craft: " + f.furnace.getItem(0) + " " + queueLabels(serial));
         f.linker.setOperationOptions(LinkerOperationOptions.DEFAULT);
         helper.succeed();
@@ -537,6 +541,40 @@ public final class LinkerOperationGameTests {
             buffer.load(saved);
             f.linker.setOperationOptions(blockingOptions);
             helper.assertTrue(check.get(), "reloaded work not seen by isBusy");
+            f.linker.setOperationOptions(LinkerOperationOptions.DEFAULT);
+            helper.succeed();
+        });
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 80)
+    public static void isBusyFollowsRouteSetChanges(GameTestHelper helper) {
+        var f = setup(helper);
+        helper.runAfterDelay(10, () -> {
+            f.linker.setOperationOptions(new LinkerOperationOptions(false, true, false));
+            var buffer = new IncomingBuffer();
+            var provider = new io.github.langqi99.aeallpattern.ae.VirtualCraftingProvider(f.linker, buffer);
+            provider.refresh();
+            String keyA = routeKey(provider.getAvailablePatterns(), f.binding.bindingId());
+            ItemStack ingot = new ItemStack(Items.IRON_INGOT);
+            for (int i = 0; i < 64; i++) {
+                buffer.enqueue(f.binding, keyA, f.recipe, List.of(new ItemStack(Items.RAW_IRON)), ingot, 200, true);
+            }
+            java.util.function.BooleanSupplier routeScan = () -> provider.getAvailablePatterns().stream().allMatch(pattern -> {
+                var key = ((io.github.langqi99.aeallpattern.ae.VirtualPatternDetails) pattern).key();
+                return !buffer.canAccept(key.bindingId(), key.recipe().stableKey(), true);
+            });
+            // Only machine full: busy, and the answer is cached.
+            helper.assertTrue(provider.isBusy() && provider.isBusy() && routeScan.getAsBoolean(), "full machine not busy");
+            // Bind a free machine: same buffer, new route set, the cached answer must flip.
+            var second = bindSecondFurnace(helper, f, new BlockPos(3, 1, 3));
+            provider.refresh();
+            helper.assertFalse(routeScan.getAsBoolean(), "second machine published no route");
+            helper.assertFalse(provider.isBusy(), "new free machine hidden by cached busy answer");
+            helper.assertFalse(provider.isBusy(), "cached answer after rebind");
+            // Unbind it again: busy again without any buffer change.
+            BindingSavedData.get(helper.getLevel().getServer()).remove(second.bindingId());
+            provider.refresh();
+            helper.assertTrue(routeScan.getAsBoolean() && provider.isBusy(), "unbound machine still counted as free");
             f.linker.setOperationOptions(LinkerOperationOptions.DEFAULT);
             helper.succeed();
         });

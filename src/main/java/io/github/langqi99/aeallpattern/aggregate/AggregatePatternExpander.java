@@ -330,7 +330,7 @@ public final class AggregatePatternExpander {
     }
 
     /** Cheap check on the stack's own options, before any library lookup. */
-    private static boolean recipeFiltersActive(ItemStack aggregateStack) {
+    public static boolean recipeFiltersActive(ItemStack aggregateStack) {
         AggregatePatternOptions options = ModDataComponents.getAggregatePatternOptions(aggregateStack);
         return options != null && options.recipeFilters().toSettings().isActive();
     }

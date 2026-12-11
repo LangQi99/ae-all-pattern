@@ -33,8 +33,6 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 @Pseudo
 @Mixin(targets = "com.moakiee.ae2lt.blockentity.PigmeePatternProviderBlockEntity", remap = false)
 public abstract class PigmeePatternProviderBlockEntityMixin {
-    @Unique private boolean aeallpattern$rerunning;
-
     @Inject(method = "updatePatterns",
             at = @At(value = "INVOKE",
                     target = "Lappeng/api/networking/crafting/ICraftingProvider;"
@@ -62,7 +60,7 @@ public abstract class PigmeePatternProviderBlockEntityMixin {
             }
             // Drop the single-child marker the host just decoded; the full expansion replaces it.
             patterns.removeIf(AggregatePatternMarkerDetails.class::isInstance);
-            Runnable rerun = aeallpattern$rerunning ? null : this::aeallpattern$rerunUpdatePatterns;
+            Runnable rerun = this::aeallpattern$rerunUpdatePatterns;
             if (AggregateProviderExpansion.expandSlots(inventory, level, rerun, patterns::add)) {
                 AeAllPattern.LOGGER.debug("Pigmee pattern provider: scheduled aggregate expansion pending");
             }
@@ -74,15 +72,12 @@ public abstract class PigmeePatternProviderBlockEntityMixin {
     /** Re-runs the host refresh so the completed scheduled expansion gets published. */
     @Unique
     private void aeallpattern$rerunUpdatePatterns() {
-        aeallpattern$rerunning = true;
         try {
             java.lang.reflect.Method method = ((Object) this).getClass().getDeclaredMethod("updatePatterns");
             method.setAccessible(true);
             method.invoke(this);
         } catch (ReflectiveOperationException | RuntimeException error) {
             CompatLog.warnOnce(getClass(), "Could not re-run pigmee pattern provider updatePatterns", error);
-        } finally {
-            aeallpattern$rerunning = false;
         }
     }
 }

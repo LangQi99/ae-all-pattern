@@ -7,12 +7,10 @@ import appeng.api.stacks.AEItemKey;
 import appeng.api.stacks.GenericStack;
 import io.github.langqi99.aeallpattern.registry.ModDataComponents;
 import io.github.langqi99.aeallpattern.registry.ModItems;
-import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.Level;
 
-import java.lang.ref.WeakReference;
 import java.util.Objects;
 
 /** Registers aggregate patterns as encoded patterns and supplies a marker for expansion. */
@@ -60,32 +58,28 @@ public final class AggregatePatternDecoder implements IPatternDetailsDecoder {
     }
 
     /**
-     * The cobblestone to stone stand-in, built once per server instead of on every pending or
-     * deselected decode (slot-validity checks decode often). Keyed by the level's server so a new
-     * integrated server (or a client level, whose server is {@code null}) rebuilds it.
+     * The cobblestone to stone stand-in, built once instead of on every pending or deselected
+     * decode (slot-validity checks decode often). It is a plain processing pattern that depends
+     * on neither the level nor the server, so one global instance serves client and server
+     * decodes alike.
      */
     private static IPatternDetails standIn(Level level) {
-        MinecraftServer server = level == null ? null : level.getServer();
-        StandIn cached = standIn;
-        if (cached != null && cached.server().get() == server) {
-            return cached.pattern();
+        IPatternDetails cached = standIn;
+        if (cached != null) {
+            return cached;
         }
         ItemStack encoded = PatternDetailsHelper.encodeProcessingPattern(
                 new GenericStack[]{Objects.requireNonNull(GenericStack.fromItemStack(new ItemStack(Items.COBBLESTONE)))},
                 new GenericStack[]{Objects.requireNonNull(GenericStack.fromItemStack(new ItemStack(Items.STONE)))});
         IPatternDetails pattern = encoded.isEmpty() ? null : PatternDetailsHelper.decodePattern(encoded, level);
         if (pattern != null) {
-            standIn = new StandIn(new WeakReference<>(server), pattern);
+            standIn = pattern;
         }
         return pattern;
     }
 
-    /** Weak so a stopped integrated server is not kept alive by the decoder. */
-    private record StandIn(WeakReference<MinecraftServer> server, IPatternDetails pattern) {
-    }
-
-    /** Last built stand-in; replaced (never mutated) when the server changes. */
-    private static volatile StandIn standIn;
+    /** Built lazily; immutable once set (a racing first decode at worst builds it twice). */
+    private static volatile IPatternDetails standIn;
 
     @Override
     public IPatternDetails decodePattern(ItemStack stack, Level level, boolean tryRecovery) {

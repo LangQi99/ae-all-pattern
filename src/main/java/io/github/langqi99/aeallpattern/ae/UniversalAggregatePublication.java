@@ -49,8 +49,14 @@ public final class UniversalAggregatePublication {
     private UniversalAggregatePublication() {
     }
 
-    /** Children of one marker and whether they are the complete list. */
-    record Expansion(List<IPatternDetails> children, boolean complete) {
+    /**
+     * Children of one marker, whether they are the complete list, and whether a recipe set rule
+     * is active for the aggregate (then a marker is never published, only complete children).
+     */
+    record Expansion(List<IPatternDetails> children, boolean complete, boolean rulesActive) {
+        Expansion(List<IPatternDetails> children, boolean complete) {
+            this(children, complete, false);
+        }
     }
 
     /** Installs the node whose provider {@code addProvider} is mounting; returns the previous one. */
@@ -104,9 +110,10 @@ public final class UniversalAggregatePublication {
             return published;
         }
         return publishWithStatus(provider, published, marker -> {
-            var result = AggregatePatternExpander.expandScheduledWithStatus(
-                    marker.getDefinition().toStack(), level, onColdExpansionDone);
-            return new Expansion(result.children(), result.complete());
+            var stack = marker.getDefinition().toStack();
+            var result = AggregatePatternExpander.expandScheduledWithStatus(stack, level, onColdExpansionDone);
+            return new Expansion(result.children(), result.complete(),
+                    AggregatePatternExpander.recipeFiltersActive(stack));
         });
     }
 
@@ -141,14 +148,14 @@ public final class UniversalAggregatePublication {
                 result.add(pattern);
                 continue;
             }
-            if (marker.isPending()) {
-                publishPending(provider, published, marker, expander, result);
-                continue;
-            }
-            if (marker.isPlaceholder()) {
+            if (marker.isPlaceholder() && !marker.isPending()) {
                 continue;
             }
             Expansion expansion = expander.apply(marker);
+            if (marker.isPending() || (expansion != null && expansion.rulesActive())) {
+                publishFiltered(provider, published, marker, expansion, result);
+                continue;
+            }
             if (expansion == null || expansion.children().isEmpty()) {
                 // Nothing to publish yet: the marker keeps the first child available, exactly as
                 // the explicit provider mixins do while a cold expansion has produced nothing.
@@ -169,14 +176,15 @@ public final class UniversalAggregatePublication {
     }
 
     /**
-     * A pending marker (recipe set rule active, filtered children not known yet) is never
-     * published, nor are partial children. Calling the expander still matters: it schedules the
-     * expansion and registers the completion refresh that re-reads the host once it is done.
+     * Markers of an aggregate with a recipe set rule: a pending marker, or a normal one the host
+     * may have decoded under an older recipe generation (its delegate can be excluded now). Only
+     * the complete filtered children are published, never partial ones, and the marker itself
+     * only as a fail-closed fallback while its delegate is still one of the kept children. The
+     * caller has already called the expander, which scheduled the expansion and registered the
+     * completion refresh that re-reads the host once it is done.
      */
-    private static void publishPending(Object provider, List<IPatternDetails> published,
-            AggregatePatternMarkerDetails marker, Function<AggregatePatternMarkerDetails, Expansion> expander,
-            Set<IPatternDetails> result) {
-        Expansion expansion = expander.apply(marker);
+    private static void publishFiltered(Object provider, List<IPatternDetails> published,
+            AggregatePatternMarkerDetails marker, Expansion expansion, Set<IPatternDetails> result) {
         if (expansion == null || !expansion.complete() || expansion.children().isEmpty()) {
             return;
         }
@@ -184,7 +192,10 @@ public final class UniversalAggregatePublication {
             result.addAll(expansion.children());
             logHandled(provider.getClass());
         } else {
-            // Fail closed without the marker: the host would refuse children it does not hold itself.
+            // Fail closed: the host would refuse children it does not hold itself.
+            if (!marker.isPlaceholder() && expansion.children().contains(marker.delegate())) {
+                result.add(marker);
+            }
             CompatReport.markUnsupportedHost(provider.getClass().getName());
         }
     }

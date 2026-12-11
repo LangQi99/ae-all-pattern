@@ -229,6 +229,52 @@ class UniversalAggregatePublicationTest {
         assertEquals(java.util.Set.of(OpaqueHost.class.getName()), CompatReport.snapshot().unsupportedHosts());
     }
 
+    @Test
+    void staleNormalMarkerIsHiddenWhileRuleActiveExpansionIsIncomplete() {
+        // Decoded while warm (old generation); after a reload the rule-active expansion is cold.
+        var host = new CopyLogicHost();
+        var before = pattern("before");
+        var stale = marker(pattern("old-generation-first-child"));
+        host.patterns.addAll(List.of(before, stale));
+        int[] calls = {0};
+
+        var result = UniversalAggregatePublication.publishWithStatus(host, host.getAvailablePatterns(), marker -> {
+            calls[0]++;
+            return new UniversalAggregatePublication.Expansion(List.of(), false, true);
+        });
+
+        assertEquals(List.of(before), result, "a stale marker was published while a rule-active expansion runs");
+        assertEquals(1, calls[0], "the expansion and its completion refresh must still be scheduled");
+        assertTrue(CompatReport.snapshot().unsupportedHosts().isEmpty());
+    }
+
+    @Test
+    void staleNormalMarkerPublishesFilteredChildrenOnceRuleActiveExpansionCompletes() {
+        var host = new CopyLogicHost();
+        var before = pattern("before");
+        var first = pattern("child-1");
+        host.patterns.addAll(List.of(before, marker(pattern("old-generation-first-child"))));
+
+        var result = UniversalAggregatePublication.publishWithStatus(host, host.getAvailablePatterns(),
+                ignored -> new UniversalAggregatePublication.Expansion(List.of(first), true, true));
+
+        assertEquals(List.of(before, first), result);
+        assertEquals(List.of(before, first), host.patterns);
+    }
+
+    @Test
+    void normalMarkerStaysPublishedWhileColdWithRulesOff() {
+        var host = new CopyLogicHost();
+        var before = pattern("before");
+        var marker = marker(pattern("delegate"));
+        host.patterns.addAll(List.of(before, marker));
+
+        var result = UniversalAggregatePublication.publishWithStatus(host, host.getAvailablePatterns(),
+                ignored -> new UniversalAggregatePublication.Expansion(List.of(), false, false));
+
+        assertEquals(List.of(before, marker), result, "rules off must keep publishing the marker while cold");
+    }
+
     /** Custom host list that cannot even be iterated. */
     static final class BrokenListHost {
         private final List<IPatternDetails> patterns;

@@ -34,6 +34,7 @@ import io.github.langqi99.aeallpattern.aggregate.AggregatePatternLibrary;
 import io.github.langqi99.aeallpattern.aggregate.AggregatePatternOptions;
 import io.github.langqi99.aeallpattern.aggregate.AggregatePatternRef;
 import io.github.langqi99.aeallpattern.aggregate.AggregatePatternSelection;
+import io.github.langqi99.aeallpattern.aggregate.AggregateProviderExpansion;
 import io.github.langqi99.aeallpattern.aggregate.AggregatePatternSelectionMenu;
 import io.github.langqi99.aeallpattern.network.AggregateSearchResultPayload;
 import io.github.langqi99.aeallpattern.aggregate.AggregatePatternSearch;
@@ -3951,6 +3952,75 @@ public final class CoreGameTests {
                     host[0].destroy();
                 })
                 .thenSucceed();
+    }
+
+    /**
+     * Addon host shaped like the Adv/Stable/Pigmee/Ae2cs/ExtendedAe mixins: it rebuilds its own
+     * list through {@link AggregateProviderExpansion#expandSlots} and re-runs that refresh both
+     * from the expansion completion callback and from the post-reload provider refresh.
+     */
+    private static final class ExpandSlotsHost {
+        private final ItemStack[] slots = {ItemStack.EMPTY};
+        private final appeng.api.inventories.InternalInventory inventory = new appeng.api.inventories.InternalInventory() {
+            @Override
+            public int size() {
+                return slots.length;
+            }
+
+            @Override
+            public ItemStack getStackInSlot(int slot) {
+                return slots[slot];
+            }
+
+            @Override
+            public void setItemDirect(int slot, ItemStack stack) {
+                slots[slot] = stack;
+            }
+        };
+        private final List<IPatternDetails> patterns = new ArrayList<>();
+        private final net.minecraft.server.level.ServerLevel level;
+
+        ExpandSlotsHost(net.minecraft.server.level.ServerLevel level, ItemStack aggregate) {
+            this.level = level;
+            inventory.setItemDirect(0, aggregate);
+        }
+
+        void updatePatterns() {
+            patterns.clear();
+            // Same as the addon mixins: the refresh callback is passed on re-runs too.
+            AggregateProviderExpansion.expandSlots(inventory, level, this::rerunUpdatePatterns, patterns::add);
+        }
+
+        void rerunUpdatePatterns() {
+            updatePatterns();
+        }
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 400)
+    public static void rerunningHostRepublishesAfterReloadColdExpansion(GameTestHelper helper) {
+        ItemStack aggregate = recipeFilterAggregateWithFillers(
+                helper, "rsf_rerun_reload_machine", PENDING_PROVIDER_FILLERS);
+        setRecipeFilters(aggregate, new RecipeFilterOptions(ReversibleMode.OFF, true, false));
+        AggregatePatternExpander.setSynchronous(false);
+        try {
+            ExpandSlotsHost host = new ExpandSlotsHost(helper.getLevel(), aggregate);
+            host.updatePatterns();
+            helper.assertTrue(tickExpansionsUntil(helper, () -> host.patterns.size() == PENDING_PROVIDER_FILLERS + 2),
+                    "host never published the children of the first cold expansion");
+            // Recipe reload: the cache key changes, and the provider refresh service re-runs the
+            // host (exactly as AggregateProviderRefreshService does after the datapack sync).
+            RecipeIndexService.invalidate();
+            host.rerunUpdatePatterns();
+            helper.assertTrue(host.patterns.isEmpty(),
+                    "the post-reload expansion should still be cold right after the re-run");
+            helper.assertTrue(tickExpansionsUntil(helper, () -> host.patterns.size() == PENDING_PROVIDER_FILLERS + 2),
+                    "re-running host never republished the children after the post-reload cold expansion");
+            assertValueEqual(helper, childIds(host.patterns).subList(0, 2), List.of("rsf-decompress", "rsf-compress-copy"),
+                    "re-running host did not publish the kept rsf children in order");
+        } finally {
+            AggregatePatternExpander.setSynchronous(true);
+        }
+        helper.succeed();
     }
 
     @GameTest(template = "empty", timeoutTicks = 400)

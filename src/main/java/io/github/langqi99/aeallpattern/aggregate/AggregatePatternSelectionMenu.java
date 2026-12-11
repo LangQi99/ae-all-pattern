@@ -2,6 +2,8 @@ package io.github.langqi99.aeallpattern.aggregate;
 import io.github.langqi99.aeallpattern.network.BindingNetwork;
 
 import appeng.api.stacks.GenericStack;
+import io.github.langqi99.aeallpattern.aggregate.filter.ExclusionReason;
+import io.github.langqi99.aeallpattern.aggregate.filter.RecipeSetFilterResult;
 import io.github.langqi99.aeallpattern.config.AeAllPatternCommonConfig;
 import io.github.langqi99.aeallpattern.network.AggregateSearchResultPayload;
 import io.github.langqi99.aeallpattern.registry.ModDataComponents;
@@ -31,6 +33,7 @@ public final class AggregatePatternSelectionMenu extends AbstractContainerMenu {
     public static final int SELECT_ALL = -1;
     public static final int DESELECT_ALL = -2;
     private static final int OPTION_BUTTON_BASE = -100;
+    private static final int OPTION_FLAG_MASK = (1 << AggregatePatternOptions.FLAG_BITS) - 1;
 
     /** The default logical page is 1024; transport splits it into smaller safe packets. */
     public static final int DEFAULT_UI_PAGE_SIZE = 1024;
@@ -50,9 +53,24 @@ public final class AggregatePatternSelectionMenu extends AbstractContainerMenu {
     private int totalEntryCount;
     private int selectedEntryCount;
     private int optionFlags;
+    private final RecipeFilterCounters filterCounters = new RecipeFilterCounters();
+    /** A completion callback is registered for the filter analysis; avoids stacking callbacks. */
+    private boolean filterRefreshPending;
+    private boolean closed;
+    /** Last search sent to the client, re-issued when the exclusion marks of its entries change. */
+    @Nullable
+    private SearchRequest lastSearch;
 
-    /** Client-side summary of one child pattern inside the aggregate. */
-    public record Entry(String patternId, List<GenericStack> inputs, List<GenericStack> outputs) {
+    private record SearchRequest(String text, AggregateSearchMode mode, int pageIndex, UUID requestId) {
+    }
+
+    /** Client-side summary of one child pattern inside the aggregate; {@code excludedBy} is null when kept. */
+    public record Entry(String patternId, List<GenericStack> inputs, List<GenericStack> outputs,
+            @Nullable ExclusionReason excludedBy) {
+        public Entry(String patternId, List<GenericStack> inputs, List<GenericStack> outputs) {
+            this(patternId, inputs, outputs, null);
+        }
+
         public Entry {
             patternId = patternId == null ? "" : patternId;
             inputs = List.copyOf(inputs == null ? List.of() : inputs);
@@ -88,14 +106,95 @@ public final class AggregatePatternSelectionMenu extends AbstractContainerMenu {
         addDataSlot(new DataSlot() {
             @Override
             public int get() {
-                return inventory.player.level().isClientSide() ? optionFlags : currentOptions().flags();
+                return IntDataSlots.low(
+                        inventory.player.level().isClientSide() ? optionFlags : currentOptions().flags());
             }
 
             @Override
             public void set(int value) {
-                optionFlags = value & 16383;
+                optionFlags = IntDataSlots.join(value, IntDataSlots.high(optionFlags)) & OPTION_FLAG_MASK;
             }
         });
+        // Upper half of the option flags; values travel as shorts, so one slot cannot hold all bits.
+        addDataSlot(new DataSlot() {
+            @Override
+            public int get() {
+                return IntDataSlots.high(
+                        inventory.player.level().isClientSide() ? optionFlags : currentOptions().flags());
+            }
+
+            @Override
+            public void set(int value) {
+                optionFlags = IntDataSlots.join(IntDataSlots.low(optionFlags), value) & OPTION_FLAG_MASK;
+            }
+        });
+        filterCounters.slots().forEach(this::addDataSlot);
+        refreshFilterCounters();
+    }
+
+    public RecipeFilterCounters filterCounters() {
+        return filterCounters;
+    }
+
+    /**
+     * Server side: the held pattern's filter analysis without blocking, or {@code null} while it is
+     * not ready; {@link #onFilterReady} then runs once the scheduled expansion completes.
+     */
+    @Nullable
+    private RecipeSetFilterResult currentFilterResult() {
+        ItemStack stack = stack();
+        if (!isSelectable(stack)) {
+            return RecipeSetFilterResult.EMPTY;
+        }
+        RecipeSetFilterResult result = AggregatePatternExpander.cachedFilterResult(
+                stack, inventory.player.level(), filterRefreshPending ? null : this::onFilterReady);
+        if (result == null) {
+            filterRefreshPending = true;
+        }
+        return result;
+    }
+
+    /** Server side: recomputes the synced counters; previous values stay while the analysis is not ready. */
+    private void refreshFilterCounters() {
+        if (inventory.player.level().isClientSide()) {
+            return;
+        }
+        RecipeSetFilterResult result = currentFilterResult();
+        if (result != null) {
+            filterCounters.update(result);
+        }
+    }
+
+    /**
+     * Server side, after rules or the selection changed or the analysis arrived: refreshes the
+     * counters and re-issues the last search when the exclusion marks of its entries changed.
+     */
+    private void refreshFilterState() {
+        if (inventory.player.level().isClientSide()) {
+            return;
+        }
+        RecipeSetFilterResult result = currentFilterResult();
+        if (result == null) {
+            return;
+        }
+        filterCounters.update(result);
+        if (lastSearch != null && inventory.player instanceof ServerPlayer player
+                && entries.stream().anyMatch(entry -> entry.excludedBy() != result.reason(entry.patternId()))) {
+            applySearch(player, lastSearch.text(), lastSearch.mode(), lastSearch.pageIndex(), lastSearch.requestId());
+        }
+    }
+
+    private void onFilterReady() {
+        filterRefreshPending = false;
+        if (!closed) {
+            refreshFilterState();
+        }
+    }
+
+    @Override
+    public void removed(@NotNull Player player) {
+        super.removed(player);
+        closed = true;
     }
 
     public static int optionButtonId(int optionIndex) {
@@ -111,6 +210,11 @@ public final class AggregatePatternSelectionMenu extends AbstractContainerMenu {
     }
 
     public static List<Entry> entriesFromRecipes(List<AggregateRecipe> recipes, int pageIndex) {
+        return entriesFromRecipes(recipes, pageIndex, RecipeSetFilterResult.EMPTY);
+    }
+
+    public static List<Entry> entriesFromRecipes(
+            List<AggregateRecipe> recipes, int pageIndex, RecipeSetFilterResult filter) {
         int pageSize = uiPageSize();
         int from = (int) Math.min(recipes.size(), (long) Math.max(0, pageIndex) * pageSize);
         int to = Math.min(recipes.size(), from + pageSize);
@@ -119,7 +223,8 @@ public final class AggregatePatternSelectionMenu extends AbstractContainerMenu {
             entries.add(new Entry(
                     recipe.patternId(),
                     recipe.inputs().stream().limit(MAX_STACKS_PER_LIST).toList(),
-                    recipe.outputs().stream().limit(MAX_STACKS_PER_LIST).toList()));
+                    recipe.outputs().stream().limit(MAX_STACKS_PER_LIST).toList(),
+                    filter.reason(recipe.patternId())));
         }
         return List.copyOf(entries);
     }
@@ -179,7 +284,11 @@ public final class AggregatePatternSelectionMenu extends AbstractContainerMenu {
                 recipes, searchText, searchMode, Integer.MAX_VALUE);
         int resultPageCount = pageCount(filteredRecipes.size());
         int resultPageIndex = io.github.langqi99.aeallpattern.util.CompatMath.clamp(requestedPageIndex, 0, resultPageCount - 1);
-        List<Entry> filtered = entriesFromRecipes(filteredRecipes, resultPageIndex);
+        // Never expands here: until the analysis is ready entries go out unmarked and the search
+        // is re-issued from onFilterReady once it arrives.
+        RecipeSetFilterResult filter = currentFilterResult();
+        List<Entry> filtered = entriesFromRecipes(
+                filteredRecipes, resultPageIndex, filter == null ? RecipeSetFilterResult.EMPTY : filter);
         List<Boolean> enabledStates = filtered.stream()
                 .map(entry -> selection.isEnabled(entry.patternId()))
                 .toList();
@@ -188,6 +297,7 @@ public final class AggregatePatternSelectionMenu extends AbstractContainerMenu {
         this.filteredView = !searchText.isBlank();
         this.currentSearchText = searchText;
         this.currentSearchMode = searchMode;
+        this.lastSearch = new SearchRequest(searchText, searchMode, resultPageIndex, requestId);
         this.totalEntryCount = filteredRecipes.size();
         this.selectedEntryCount = (int) filteredRecipes.stream()
                 .filter(recipe -> selection.isEnabled(recipe.patternId()))
@@ -234,7 +344,7 @@ public final class AggregatePatternSelectionMenu extends AbstractContainerMenu {
     public boolean clickMenuButton(@NotNull Player player, int id) {
         int optionIndex = OPTION_BUTTON_BASE - id;
         if (optionIndex >= AggregatePatternConfigMenu.TOGGLE_SPLIT_SAME_ITEMS
-                && optionIndex <= AggregatePatternConfigMenu.TOGGLE_IGNORE_INPUT_COMPONENTS) {
+                && optionIndex <= AggregatePatternConfigMenu.TOGGLE_SKIP_HIDDEN_RECIPES) {
             return toggleOption(player, optionIndex);
         }
 
@@ -292,6 +402,8 @@ public final class AggregatePatternSelectionMenu extends AbstractContainerMenu {
         }
         player.getInventory().setChanged();
         selection = updated;
+        // The selection is part of the analysis input, so counters and marks follow it.
+        refreshFilterState();
         broadcastChanges();
         return true;
     }
@@ -337,14 +449,16 @@ public final class AggregatePatternSelectionMenu extends AbstractContainerMenu {
         if (!isSelectable(stack)) {
             return false;
         }
-        int mask = 1 << optionIndex;
         if (player.level().isClientSide()) {
-            optionFlags ^= mask;
+            optionFlags = AggregatePatternConfigMenu.applyOptionButton(
+                    AggregatePatternOptions.fromFlags(optionFlags), optionIndex).flags();
             return true;
         }
-        optionFlags = options(stack).flags() ^ mask;
-        ModDataComponents.setAggregatePatternOptions(stack, AggregatePatternOptions.fromFlags(optionFlags));
+        AggregatePatternOptions updated = AggregatePatternConfigMenu.applyOptionButton(options(stack), optionIndex);
+        optionFlags = updated.flags();
+        ModDataComponents.setAggregatePatternOptions(stack, updated);
         player.getInventory().setChanged();
+        refreshFilterState();
         broadcastChanges();
         return true;
     }

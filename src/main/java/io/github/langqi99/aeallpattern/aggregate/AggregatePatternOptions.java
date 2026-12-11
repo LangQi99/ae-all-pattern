@@ -3,6 +3,8 @@ package io.github.langqi99.aeallpattern.aggregate;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import net.minecraft.network.FriendlyByteBuf;
+import io.github.langqi99.aeallpattern.aggregate.filter.RecipeFilterOptions;
+import io.github.langqi99.aeallpattern.aggregate.filter.ReversibleMode;
 import io.github.langqi99.aeallpattern.network.FriendlyStreamCodec;
 
 /** Per-item encoding preferences for one aggregate pattern. */
@@ -20,7 +22,37 @@ public record AggregatePatternOptions(
         boolean removeOutputChemicals,
         boolean swapFirstAndLastInputs,
         boolean skipDurabilityConsumingRecipes,
-        boolean ignoreInputComponents) {
+        boolean ignoreInputComponents,
+        RecipeFilterOptions recipeFilters) {
+    /** Number of bits used by {@link #flags()}. */
+    public static final int FLAG_BITS = 18;
+
+    /** Compatibility constructor for options saved before recipe set filters were added. */
+    public AggregatePatternOptions(
+            boolean splitSameItems, boolean ignoreOutputComponents,
+            boolean skipProbabilisticMainOutput, boolean ignoreProbabilisticByproducts,
+            boolean removeProcessingCatalysts, boolean allowItemSubstitutions,
+            boolean allowFluidSubstitutions, boolean removeInputFluids,
+            boolean removeOutputFluids, boolean removeInputChemicals,
+            boolean removeOutputChemicals, boolean swapFirstAndLastInputs,
+            boolean skipDurabilityConsumingRecipes, boolean ignoreInputComponents) {
+        this(splitSameItems, ignoreOutputComponents, skipProbabilisticMainOutput,
+                ignoreProbabilisticByproducts, removeProcessingCatalysts,
+                allowItemSubstitutions, allowFluidSubstitutions, removeInputFluids,
+                removeOutputFluids, removeInputChemicals, removeOutputChemicals,
+                swapFirstAndLastInputs, skipDurabilityConsumingRecipes,
+                ignoreInputComponents, RecipeFilterOptions.NONE);
+    }
+
+    public AggregatePatternOptions withRecipeFilters(RecipeFilterOptions filters) {
+        return new AggregatePatternOptions(splitSameItems, ignoreOutputComponents,
+                skipProbabilisticMainOutput, ignoreProbabilisticByproducts,
+                removeProcessingCatalysts, allowItemSubstitutions, allowFluidSubstitutions,
+                removeInputFluids, removeOutputFluids, removeInputChemicals,
+                removeOutputChemicals, swapFirstAndLastInputs,
+                skipDurabilityConsumingRecipes, ignoreInputComponents, filters);
+    }
+
     /** Existing constructors and saved patterns keep strict input matching. */
     public AggregatePatternOptions(
             boolean splitSameItems, boolean ignoreOutputComponents,
@@ -134,7 +166,9 @@ public record AggregatePatternOptions(
             Codec.BOOL.optionalFieldOf("skip_durability_consuming_recipes", true)
                     .forGetter(AggregatePatternOptions::skipDurabilityConsumingRecipes),
             Codec.BOOL.optionalFieldOf("ignore_input_components", false)
-                    .forGetter(AggregatePatternOptions::ignoreInputComponents)
+                    .forGetter(AggregatePatternOptions::ignoreInputComponents),
+            RecipeFilterOptions.CODEC.optionalFieldOf("recipe_filters", RecipeFilterOptions.NONE)
+                    .forGetter(AggregatePatternOptions::recipeFilters)
     ).apply(instance, AggregatePatternOptions::new));
     public static final FriendlyStreamCodec<AggregatePatternOptions> STREAM_CODEC = FriendlyStreamCodec.of(
             (buffer, options) -> buffer.writeVarInt(options.flags()),
@@ -154,7 +188,10 @@ public record AggregatePatternOptions(
                 | (removeOutputChemicals ? 1024 : 0)
                 | (swapFirstAndLastInputs ? 2048 : 0)
                 | (skipDurabilityConsumingRecipes ? 4096 : 0)
-                | (ignoreInputComponents ? 8192 : 0);
+                | (ignoreInputComponents ? 8192 : 0)
+                | (recipeFilters.reversible().ordinal() << 14)
+                | (recipeFilters.mergeDuplicates() ? 1 << 16 : 0)
+                | (recipeFilters.skipHidden() ? 1 << 17 : 0);
     }
 
     public static AggregatePatternOptions fromFlags(int flags) {
@@ -172,6 +209,11 @@ public record AggregatePatternOptions(
                 (flags & 1024) != 0,
                 (flags & 2048) != 0,
                 (flags & 4096) != 0,
-                (flags & 8192) != 0);
+                (flags & 8192) != 0,
+                new RecipeFilterOptions(
+                        ((flags >> 14) & 3) < ReversibleMode.values().length
+                                ? ReversibleMode.values()[(flags >> 14) & 3] : ReversibleMode.OFF,
+                        (flags & (1 << 16)) != 0,
+                        (flags & (1 << 17)) != 0));
     }
 }

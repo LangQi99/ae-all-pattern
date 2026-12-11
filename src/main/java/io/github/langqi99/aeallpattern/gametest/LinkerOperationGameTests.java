@@ -9,6 +9,7 @@ import appeng.api.storage.MEStorage;
 import appeng.core.definitions.AEBlocks;
 import io.github.langqi99.aeallpattern.AeAllPattern;
 import io.github.langqi99.aeallpattern.aggregate.AggregatePatternConfigMenu;
+import io.github.langqi99.aeallpattern.aggregate.IntDataSlots;
 import io.github.langqi99.aeallpattern.binding.*;
 import io.github.langqi99.aeallpattern.linker.*;
 import io.github.langqi99.aeallpattern.machine.MachineAdapterRegistry;
@@ -78,9 +79,12 @@ public final class LinkerOperationGameTests {
         }
         var expected = new LinkerOperationOptions(true, false, false);
         helper.assertTrue(f.linker.getOperationOptions().equals(expected), "toggles changed wrong bits");
-        menu.setData(0, 16383);
+        // Option flags span two shorts (slots 0 and 3); operations use slot 1.
+        int allOptionFlags = 16383 | (1 << 14) | (1 << 16) | (1 << 17);
+        menu.setData(0, IntDataSlots.low(allOptionFlags));
+        menu.setData(3, IntDataSlots.high(allOptionFlags));
         menu.setData(1, 6);
-        helper.assertTrue(menu.getOptions().flags() == 16383 && menu.getOperationOptions().flags() == 6,
+        helper.assertTrue(menu.getOptions().flags() == allOptionFlags && menu.getOperationOptions().flags() == 6,
                 "network synchronization mixed operation and pattern flags");
         var saved = f.linker.saveWithFullMetadata();
         var restored = (PatternLinkerBlockEntity) BlockEntity.loadStatic(f.linker.getBlockPos(),

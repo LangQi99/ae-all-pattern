@@ -5,6 +5,7 @@ import appeng.api.inventories.InternalInventory;
 import appeng.api.stacks.AEItemKey;
 import appeng.api.stacks.GenericStack;
 import io.github.langqi99.aeallpattern.AeAllPattern;
+import io.github.langqi99.aeallpattern.ae.UniversalAggregatePublication;
 import io.github.langqi99.aeallpattern.aggregate.*;
 import io.github.langqi99.aeallpattern.registry.ModDataComponents;
 import io.github.langqi99.aeallpattern.registry.ModItems;
@@ -519,16 +520,15 @@ public final class ProviderCompatibilityGameTests {
     public static void fallbackDisabledByConfigKeepsOldBehavior(GameTestHelper helper) {
         helper.setBlock(FALLBACK_ENERGY, appeng.core.definitions.AEBlocks.CREATIVE_ENERGY_CELL.block());
         helper.startSequence().thenWaitUntil(() -> energyNode(helper)).thenExecute(() -> {
-            var option = io.github.langqi99.aeallpattern.config.AeAllPatternCommonConfig.UNIVERSAL_PROVIDER_FALLBACK;
-            boolean previous = option.get();
             FakeCopyLogicProvider provider;
-            // Mounting is synchronous, so the option is off only within this tick and never
-            // leaks into the other fallback tests of the batch.
-            option.set(false);
+            // Mounting is synchronous, so the fallback is off only within this tick and never
+            // leaks into the other fallback tests of the batch. The real config option is not
+            // touched: its file watcher could reload the disabled value after the reset.
+            UniversalAggregatePublication.overrideEnabledForTests(false);
             try {
                 provider = copyLogicHost(helper, fallbackAggregate(helper, "fallback_disabled"), 1);
             } finally {
-                option.set(previous);
+                UniversalAggregatePublication.overrideEnabledForTests(null);
             }
             var crafting = provider.mainNode().getGrid().getCraftingService();
             var published = crafting.getCraftingFor(AEItemKey.of(Items.OAK_PLANKS));

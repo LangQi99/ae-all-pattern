@@ -35,6 +35,10 @@ public final class AggregatePatternConfigMenu extends AbstractContainerMenu {
     public static final int TOGGLE_LINKER_BLOCKING = 100;
     public static final int TOGGLE_LINKER_SMART_BATCHING = 101;
     public static final int TOGGLE_LINKER_AUTO_RETURN = 102;
+    public static final int INCREASE_LINKER_BATCH_LIMIT = 103;
+    public static final int DECREASE_LINKER_BATCH_LIMIT = 104;
+    public static final int INCREASE_LINKER_DISPATCH_INTERVAL = 105;
+    public static final int DECREASE_LINKER_DISPATCH_INTERVAL = 106;
 
     private final Inventory inventory;
     @Nullable
@@ -43,6 +47,7 @@ public final class AggregatePatternConfigMenu extends AbstractContainerMenu {
     private final BlockPos linkerPos;
     private int optionFlags;
     private int operationFlags;
+    private int dispatchSettings;
 
     public AggregatePatternConfigMenu(int id, Inventory inventory, FriendlyByteBuf data) {
         this(id, inventory, readTarget(data));
@@ -63,6 +68,7 @@ public final class AggregatePatternConfigMenu extends AbstractContainerMenu {
         this.linkerPos = target.linkerPos;
         optionFlags = currentOptions().flags();
         operationFlags = currentOperations().flags();
+        dispatchSettings = currentDispatchSettings().pack();
         addDataSlot(new DataSlot() {
             @Override
             public int get() {
@@ -82,6 +88,14 @@ public final class AggregatePatternConfigMenu extends AbstractContainerMenu {
             @Override
             public void set(int value) { operationFlags = value & 7; }
         });
+        addDataSlot(new DataSlot() {
+            @Override
+            public int get() {
+                return inventory.player.level().isClientSide() ? dispatchSettings : currentDispatchSettings().pack();
+            }
+            @Override
+            public void set(int value) { dispatchSettings = value; }
+        });
     }
 
     public AggregatePatternOptions getOptions() {
@@ -90,6 +104,16 @@ public final class AggregatePatternConfigMenu extends AbstractContainerMenu {
 
     public io.github.langqi99.aeallpattern.linker.LinkerOperationOptions getOperationOptions() {
         return io.github.langqi99.aeallpattern.linker.LinkerOperationOptions.fromFlags(operationFlags);
+    }
+
+    public io.github.langqi99.aeallpattern.linker.LinkerDispatchSettings getDispatchSettings() {
+        return io.github.langqi99.aeallpattern.linker.LinkerDispatchSettings.unpack(dispatchSettings);
+    }
+
+    private io.github.langqi99.aeallpattern.linker.LinkerDispatchSettings currentDispatchSettings() {
+        if (linkerPos != null && inventory.player.level().getBlockEntity(linkerPos)
+                instanceof PatternLinkerBlockEntity linker) return linker.getDispatchSettings();
+        return io.github.langqi99.aeallpattern.linker.LinkerDispatchSettings.DEFAULT;
     }
 
     private io.github.langqi99.aeallpattern.linker.LinkerOperationOptions currentOperations() {
@@ -120,6 +144,20 @@ public final class AggregatePatternConfigMenu extends AbstractContainerMenu {
             if (linker == null) return false;
             operationFlags = linker.getOperationOptions().flags() ^ mask;
             linker.setOperationOptions(getOperationOptions());
+            broadcastChanges();
+            return true;
+        }
+        if (id >= INCREASE_LINKER_BATCH_LIMIT && id <= DECREASE_LINKER_DISPATCH_INTERVAL) {
+            if (linkerPos == null) return false;
+            if (player.level().isClientSide()) {
+                dispatchSettings = stepDispatch(getDispatchSettings(), id).pack();
+                return true;
+            }
+            PatternLinkerBlockEntity linker = linker(player);
+            if (linker == null) return false;
+            var updated = stepDispatch(linker.getDispatchSettings(), id);
+            dispatchSettings = updated.pack();
+            linker.setDispatchSettings(updated);
             broadcastChanges();
             return true;
         }
@@ -198,6 +236,16 @@ public final class AggregatePatternConfigMenu extends AbstractContainerMenu {
         return data.readBoolean()
                 ? new Target(null, data.readBlockPos())
                 : new Target(data.readEnum(InteractionHand.class), null);
+    }
+
+    private static io.github.langqi99.aeallpattern.linker.LinkerDispatchSettings stepDispatch(
+            io.github.langqi99.aeallpattern.linker.LinkerDispatchSettings settings, int id) {
+        return switch (id) {
+            case INCREASE_LINKER_BATCH_LIMIT -> settings.stepBatchLimit(true);
+            case DECREASE_LINKER_BATCH_LIMIT -> settings.stepBatchLimit(false);
+            case INCREASE_LINKER_DISPATCH_INTERVAL -> settings.stepDispatchInterval(true);
+            default -> settings.stepDispatchInterval(false);
+        };
     }
 
     private record Target(@Nullable InteractionHand hand, @Nullable BlockPos linkerPos) {

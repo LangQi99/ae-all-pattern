@@ -1,0 +1,32 @@
+{
+  "required": false,
+  "minVersion": "0.8",
+  "refmap": "aeallpattern.refmap.json",
+  "package": "io.github.langqi99.aeallpattern.mixin",
+  "plugin": "io.github.langqi99.aeallpattern.mixin.AeAllPatternMixinPlugin",
+  "compatibilityLevel": "JAVA_17",
+  "mixins": [
+    "Ae2csMirrorPatternProviderLogicMixin",
+    "Ae2csIntegratedInterfaceLogicMixin",
+    "compat.useless.AdvancedAlloyFurnaceAeManagerMixin",
+    "PackagedAutoPackagingProviderBlockEntityMixin",
+    "PackagedAutoPackagingProviderItemHandlerMixin",
+    "ECOCraftingPatternBusBlockEntityMixin",
+    "ECOCraftingPatternBusCatalogMixin",
+    "compat.useless.MePatternAssemblyBlockEntityMixin",
+    "MatrixPatternStorageBlockEntityMixin",
+    "ExtendedAeAssemblerMatrixPatternMixin",
+    "ExtendedAeAssemblerMatrixFilterMixin",
+    "ExtendedAePlusAssemblerMatrixFilterMixin",
+    "ExtendedAePlusSuperAssemblerMatrixMixin",
+    "PigmeePatternProviderBlockEntityMixin",
+    "AdvPatternProviderLogicMixin",
+    "AdvPatternEncoderMenuMixin",
+    "StablePatternProviderLogicMixin",
+    "OverloadedProviderPatternCatalogMixin",
+    "MegaPatternProviderBlockMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 0
+  }
+}

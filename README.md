@@ -42,6 +42,10 @@ Crafting-table recipes remain crafting patterns and work with Molecular Assemble
 
 The Linker is a real AE node: it uses one channel and 2 AE/t. The Binder and Generator are reusable tools and are not consumed when used.
 
+**Throughput.** Bind several machines with the same recipe (for example several Mekanism factories) to one Linker and they share every request: each craft goes to the least loaded machine that can take it. Mekanism factory inputs are spread over all process slots, and a crafting step is released as soon as its machine is done, so chains move on without fixed waits. Supported Mekanism machines include the combiner, the precision sawmill and the base, Mekanism Extras and More Machine factories.
+
+Right-click the Linker for its settings: Blocking mode, Smart batching, Auto-return, **Max/tick** (1–64 crafts per recipe and machine) and **Interval** (dispatch every 1–40 ticks). There is no limit on how many machines a Linker feeds. If the server TPS stays below `patternLinker.throttleMinTps` (default 18) for `throttleWindowSeconds` (default 10), Linker work per tick is halved step by step and raised again once the TPS recovers; set the threshold to 0 to disable this.
+
 ### Aggregate Pattern controls
 
 Each Aggregate Pattern keeps its own settings. The AE-style management screen searches outputs by default. Choose Inputs, Outputs, or All to control the search scope and publish only the recipes you want. Bulk selection follows the current search scope across every page. Large catalogs use server-backed pages of 1,024 recipes by default, without limiting search or bulk selection to the current page.
@@ -91,6 +95,9 @@ The routing engine is bundled inside this mod. Thunderbolt and AE2 Lightning Tec
 | Machine ecosystems | Vanilla, Mekanism and tested factory add-ons, Create, Mystical Agriculture, Industrial Foregoing |
 | Crafting ecosystems | Vanilla crafting/stonecutting/smithing, Extended Crafting, PackagedAuto/PackagedExCrafting |
 | Pattern-provider add-ons | ExtendedAE, ExtendedAE Plus, AdvancedAE, Neo ECO AE Extension, AE2 Crystal Science, AE2 Lightning Tech, AE2LT Packaged Provider |
+| Project Infinity 0.1 pack versions | AE2 15.4.11, ExtendedAE Plus 1.6.3, AdvancedAE 1.3.6, PackagedAuto 3.4.15.46, Applied Mekanistics 1.4.3, Mekanism 10.4.16, JEI 15.56.0.205 load together in the dedicated-server GameTest profile; ExtendedAE 1.4.21 was checked with the pack jar locally. In-game acceptance in the pack and Neo ECO AE Extension 20.4.2 are **pending** (see below) |
+
+Neo ECO AE Extension 20.4.2 currently aborts the Forge 47.4.20 development launch with a Mixin `InvalidInjectionException` of its own (`submitJob` overload); whether it starts in the real pack is part of the [Project Infinity acceptance checklist](docs/testing/project-infinity-acceptance.md), which is still open. Until then, Neo ECO AE Extension 20.3.0 is the tested version.
 
 Optional integrations are isolated: their absence does not prevent the game or a dedicated server from starting. The release JAR does not bundle AE2, JEI, EMI, Mekanism, or any other external mod.
 
@@ -132,6 +139,10 @@ AE 全样板用于减少 AE2 自动化中重复编码、整理和维护成百上
 4. 链接器会把机器的确定性配方发布为虚拟处理样板，并在投料前完整、安全地接管输入。
 
 链接器是真实 AE 节点，占用一个频道并消耗 2 AE/t。绑定器和生成器都是可重复使用的工具，使用时不会被消耗。
+
+**吞吐量。** 把多台配方相同的机器（例如多台 Mekanism 工厂）绑定到同一连接器后，它们会分担每个请求：每批任务交给当前负载最低且能接收的机器。Mekanism 工厂的输入会分散到全部处理槽位，机器完成后立即释放该合成步骤，合成链无需固定等待。支持的 Mekanism 机器包括融合机、精密锯木机，以及基础、Mekanism Extras 和 More Machine 的工厂。
+
+右键连接器可设置：阻挡模式、智能翻倍、产物自动回收、**每轮上限**（每台机器每个配方 1–64 批）与**间隔**（每 1–40 刻投料一次）。连接器可驱动的机器数量不设上限。若服务器 TPS 持续低于 `patternLinker.throttleMinTps`（默认 18）达 `throttleWindowSeconds`（默认 10 秒），连接器每刻工作量会逐级减半，TPS 恢复后再逐级提高；阈值设为 0 可关闭此功能。
 
 ### 聚合样板配置
 

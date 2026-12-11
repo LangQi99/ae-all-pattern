@@ -10,6 +10,21 @@ public interface FriendlyStreamCodec<T> {
 
     T decode(FriendlyByteBuf buffer);
 
+    /** True when every value encodes; used to send a multi-packet upload all-or-nothing. */
+    default boolean encodesAll(java.util.List<T> values) {
+        for (T value : values) {
+            FriendlyByteBuf buffer = new FriendlyByteBuf(io.netty.buffer.Unpooled.buffer());
+            try {
+                encode(buffer, value);
+            } catch (RuntimeException error) {
+                return false;
+            } finally {
+                buffer.release();
+            }
+        }
+        return true;
+    }
+
     static <T> FriendlyStreamCodec<T> of(
             BiConsumer<FriendlyByteBuf, T> encoder,
             Function<FriendlyByteBuf, T> decoder) {

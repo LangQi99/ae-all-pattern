@@ -39,5 +39,5 @@ logs/
 # ── Local config, secrets and agent files ──────────────────────────
 local.properties
 secrets.properties
-AGENTS.md
-.claude/
+
+

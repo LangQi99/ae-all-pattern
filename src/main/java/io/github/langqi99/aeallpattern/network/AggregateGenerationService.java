@@ -26,15 +26,18 @@ import net.minecraft.world.item.ItemStack;
 /** Validates and assembles bounded JEI scan pages before updating the server library. */
 @SuppressWarnings("deprecation")
 public final class AggregateGenerationService {
+    /** In-flight uploads one player may hold; each can carry up to the configured recipe limit. */
+    public static final int MAX_CONCURRENT_UPLOADS_PER_PLAYER = 2;
     private static final long UPLOAD_TIMEOUT_TICKS = 20L * 120L;
-    private static final Map<UploadKey, Upload> UPLOADS = new HashMap<>();
+    private static final UploadRegistry<Upload> UPLOADS =
+            new UploadRegistry<>(MAX_CONCURRENT_UPLOADS_PER_PLAYER, UPLOAD_TIMEOUT_TICKS);
 
     private AggregateGenerationService() {
     }
 
     public static void handle(GenerateAggregatePayload payload, ServerPlayer player) {
         long now = player.level().getGameTime();
-        UPLOADS.entrySet().removeIf(entry -> now - entry.getValue().lastUpdateTick > UPLOAD_TIMEOUT_TICKS);
+        UPLOADS.expire(now);
         if (!validTarget(payload, player)) {
             return;
         }
@@ -42,16 +45,23 @@ public final class AggregateGenerationService {
             return;
         }
 
-        UploadKey key = new UploadKey(player.getUUID(), payload.uploadId());
-        Upload upload = UPLOADS.computeIfAbsent(key, ignored -> new Upload(payload, now));
-        if (!upload.matches(payload) || !upload.add(payload, now)) {
-            UPLOADS.remove(key);
+        Upload upload = UPLOADS.acquire(
+                player.getUUID(), payload.uploadId(), now, payload.pageIndex() == 0, () -> new Upload(payload));
+        if (upload == null) {
+            // Pages arrive in order; tell the player once per rejected upload, not once per page.
+            if (payload.pageIndex() == 0) {
+                player.displayClientMessage(Component.translatable("message.aeallpattern.upload_busy"), true);
+            }
+            return;
+        }
+        if (!upload.matches(payload) || !upload.add(payload)) {
+            UPLOADS.release(player.getUUID(), payload.uploadId());
             return;
         }
         if (!upload.complete()) {
             return;
         }
-        UPLOADS.remove(key);
+        UPLOADS.release(player.getUUID(), payload.uploadId());
         List<AggregateRecipe> recipes = upload.flatten();
         if (recipes.size() != payload.totalRecipeCount()) {
             return;
@@ -83,6 +93,11 @@ public final class AggregateGenerationService {
         player.displayClientMessage(Component.translatable(
                 "message.aeallpattern.generator.created",
                 Component.translatable(payload.machineTranslationKey()), recipes.size()), true);
+    }
+
+    /** Drops every in-flight upload; called when the server stops. */
+    public static void clearUploads() {
+        UPLOADS.clear();
     }
 
     private static boolean validTarget(GenerateAggregatePayload payload, ServerPlayer player) {
@@ -120,9 +135,6 @@ public final class AggregateGenerationService {
                 || player.getOffhandItem().is(ModItems.ALL_PATTERN_GENERATOR.get());
     }
 
-    private record UploadKey(UUID playerId, UUID uploadId) {
-    }
-
     private static final class Upload {
         private final BlockPos machinePos;
         private final ResourceLocation catalystId;
@@ -131,16 +143,14 @@ public final class AggregateGenerationService {
         private final int pageCount;
         private final int totalRecipeCount;
         private final Map<Integer, List<AggregateRecipe>> pages = new HashMap<>();
-        private long lastUpdateTick;
 
-        private Upload(GenerateAggregatePayload first, long now) {
+        private Upload(GenerateAggregatePayload first) {
             machinePos = first.machinePos();
             catalystId = first.catalystId();
             machineKey = first.machineTranslationKey();
             replacementLibraryId = first.replacementLibraryId();
             pageCount = first.pageCount();
             totalRecipeCount = first.totalRecipeCount();
-            lastUpdateTick = now;
         }
 
         private boolean matches(GenerateAggregatePayload page) {
@@ -152,13 +162,12 @@ public final class AggregateGenerationService {
                     && totalRecipeCount == page.totalRecipeCount();
         }
 
-        private boolean add(GenerateAggregatePayload page, long now) {
+        private boolean add(GenerateAggregatePayload page) {
             List<AggregateRecipe> previous = pages.get(page.pageIndex());
             if (previous != null && !previous.equals(page.recipes())) {
                 return false;
             }
             pages.put(page.pageIndex(), page.recipes());
-            lastUpdateTick = now;
             return true;
         }
 

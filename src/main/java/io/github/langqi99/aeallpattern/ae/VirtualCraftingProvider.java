@@ -36,6 +36,13 @@ public final class VirtualCraftingProvider implements ICraftingProvider {
     private Map<VirtualPatternDetails, PatternRoute> routes = Map.of();
     /** Routes per recipe (stable key covers adapter, recipe, inputs and outputs): same-recipe machines. */
     private Map<String, List<PatternRoute>> siblings = Map.of();
+    /** Distinct route stable keys per bound machine, for the per-machine busy check. */
+    private Map<java.util.UUID, Set<String>> routeKeysByBinding = Map.of();
+    /** {@link #isBusy()} answer, valid while buffer work, route set and parallel option are unchanged. */
+    private boolean busyCacheValid;
+    private boolean busyCached;
+    private int busyCacheWorkVersion;
+    private boolean busyCacheParallel;
     private long catalogGeneration;
     private boolean lastAvailable;
     private RefreshJob refreshJob;
@@ -128,8 +135,25 @@ public final class VirtualCraftingProvider implements ICraftingProvider {
         if (routes.isEmpty()) {
             return true;
         }
-        return routes.values().stream().allMatch(route -> !buffer.canAccept(route.binding.bindingId(),
-                route.stableKey(), linker.getOperationOptions().allowsParallelQueue()));
+        // AE2 and batch mods poll this many times per tick: recompute only when the answer may change.
+        boolean parallel = linker.getOperationOptions().allowsParallelQueue();
+        int workVersion = buffer.workVersion();
+        if (busyCacheValid && busyCacheWorkVersion == workVersion && busyCacheParallel == parallel) {
+            return busyCached;
+        }
+        // Same as "no route can accept": one O(1) check per machine over its routes' keys.
+        boolean busy = true;
+        for (var entry : routeKeysByBinding.entrySet()) {
+            if (buffer.canAcceptAny(entry.getKey(), entry.getValue(), parallel)) {
+                busy = false;
+                break;
+            }
+        }
+        busyCached = busy;
+        busyCacheWorkVersion = workVersion;
+        busyCacheParallel = parallel;
+        busyCacheValid = true;
+        return busy;
     }
 
     public long catalogGeneration() {
@@ -229,6 +253,14 @@ public final class VirtualCraftingProvider implements ICraftingProvider {
         }
         grouped.replaceAll((key, list) -> List.copyOf(list));
         siblings = Map.copyOf(grouped);
+        Map<java.util.UUID, Set<String>> keysByBinding = new java.util.HashMap<>();
+        for (PatternRoute route : rebuilt.values()) {
+            keysByBinding.computeIfAbsent(route.binding.bindingId(), ignored -> new java.util.HashSet<>())
+                    .add(route.stableKey());
+        }
+        keysByBinding.replaceAll((key, set) -> Set.copyOf(set));
+        routeKeysByBinding = Map.copyOf(keysByBinding);
+        busyCacheValid = false;
         patterns = List.copyOf(new ArrayList<>(rebuilt.keySet()));
         catalogGeneration = RecipeIndexService.generation();
         int diffSize = com.google.common.collect.Sets.symmetricDifference(oldKeys, newKeys).size();

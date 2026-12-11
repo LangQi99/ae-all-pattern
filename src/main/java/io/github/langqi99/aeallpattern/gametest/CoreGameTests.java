@@ -3720,6 +3720,240 @@ public final class CoreGameTests {
     }
 
     @GameTest(template = "empty", timeoutTicks = 400)
+    public static void decodeWarmEmptyCacheWithRuleReturnsDeselectedPlaceholder(GameTestHelper helper) {
+        ItemStack aggregate = recipeFilterAggregate(helper, "rsf_warm_empty_machine");
+        // Only the reversible pair stays selected and DROP_BOTH excludes it: nothing is publishable.
+        ModDataComponents.setAggregatePatternSelection(
+                aggregate, AggregatePatternSelection.ALL_ENABLED.toggled("rsf-compress-copy"));
+        setRecipeFilters(aggregate, new RecipeFilterOptions(ReversibleMode.DROP_BOTH, false, false));
+        AggregatePatternExpander.setSynchronous(false);
+        try {
+            boolean[] completed = {false};
+            AggregatePatternExpander.expandScheduledWithStatus(aggregate, helper.getLevel(), () -> completed[0] = true);
+            helper.assertTrue(tickExpansionsUntil(helper, () -> completed[0]), "scheduled expansion never completed");
+            AggregatePatternExpander.ScheduledExpansion warm = AggregatePatternExpander.expandScheduledWithStatus(
+                    aggregate, helper.getLevel(), null);
+            helper.assertTrue(warm.complete() && warm.children().isEmpty(),
+                    "every child should be excluded or deselected, got " + childIds(warm.children()));
+            IPatternDetails decoded = PatternDetailsHelper.decodePattern(aggregate.copy(), helper.getLevel());
+            helper.assertTrue(decoded instanceof AggregatePatternMarkerDetails marker
+                            && marker.isPlaceholder() && !marker.isPending(),
+                    "warm empty cache must decode to the deselected placeholder, not a pending marker");
+        } finally {
+            AggregatePatternExpander.setSynchronous(true);
+        }
+        helper.succeed();
+    }
+
+    /** Pattern provider plus creative energy on one grid, for the pending-marker provider tests. */
+    private static void placePendingProvider(GameTestHelper helper, BlockPos providerPos) {
+        helper.setBlock(providerPos, AEBlocks.PATTERN_PROVIDER.block());
+        helper.setBlock(providerPos.south(), AEBlocks.CREATIVE_ENERGY_CELL.block());
+    }
+
+    /**
+     * Fails when the provider or its grid exposes anything a pending aggregate must hide: a
+     * marker, the marker's stand-in output, or the excluded {@code rsf-compress} duplicate.
+     */
+    private static void assertNoPendingLeak(GameTestHelper helper, PatternProviderBlockEntity provider, String when) {
+        List<IPatternDetails> available = provider.getLogic().getAvailablePatterns();
+        helper.assertFalse(available.stream().anyMatch(AggregatePatternMarkerDetails.class::isInstance),
+                "provider published an aggregate marker " + when);
+        helper.assertFalse(childIds(available).contains("rsf-compress"),
+                "provider published the excluded duplicate " + when);
+        ICraftingService crafting = Objects.requireNonNull(provider.getMainNode().getGrid()).getCraftingService();
+        helper.assertFalse(crafting.isCraftable(AEItemKey.of(Items.STONE)),
+                "grid can craft the pending marker's stand-in output " + when);
+        for (IPatternDetails pattern : crafting.getCraftingFor(AEItemKey.of(Items.IRON_BLOCK))) {
+            helper.assertFalse(pattern instanceof RoutingPatternMetadata metadata
+                            && metadata.stableRouteId().equals("rsf-compress"),
+                    "grid published the excluded duplicate " + when);
+        }
+    }
+
+    private static final int PENDING_PROVIDER_FILLERS = 300;
+
+    /** Ticks scheduled expansions, checking for leaks after every tick, until the kept children are published. */
+    private static boolean tickUntilFilteredChildrenPublished(GameTestHelper helper, PatternProviderBlockEntity provider) {
+        for (int tick = 0; tick < 1000; tick++) {
+            AggregatePatternExpander.tickServer(helper.getLevel().getServer());
+            assertNoPendingLeak(helper, provider, "at scheduled tick " + tick);
+            if (provider.getLogic().getAvailablePatterns().size() == PENDING_PROVIDER_FILLERS + 2) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static void assertFilteredChildrenPublished(GameTestHelper helper, PatternProviderBlockEntity provider) {
+        List<String> ids = childIds(provider.getLogic().getAvailablePatterns());
+        assertValueEqual(helper, ids.size(), PENDING_PROVIDER_FILLERS + 2,
+                "provider did not publish exactly the kept children");
+        assertValueEqual(helper, ids.subList(0, 2), List.of("rsf-decompress", "rsf-compress-copy"),
+                "provider did not publish the kept rsf children in order");
+        ICraftingService crafting = Objects.requireNonNull(provider.getMainNode().getGrid()).getCraftingService();
+        helper.assertTrue(crafting.isCraftable(AEItemKey.of(Items.IRON_INGOT)),
+                "grid did not receive the kept children");
+        helper.assertTrue(crafting.isCraftable(AEItemKey.of(Items.IRON_BLOCK)),
+                "grid did not receive the kept duplicate copy");
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 400)
+    public static void pendingAggregatePublishesNothingUntilComplete(GameTestHelper helper) {
+        BlockPos providerPos = new BlockPos(1, 1, 1);
+        placePendingProvider(helper, providerPos);
+        helper.runAfterDelay(10, () -> {
+            PatternProviderBlockEntity provider = Objects.requireNonNull(blockEntity(helper, providerPos));
+            ItemStack aggregate = recipeFilterAggregateWithFillers(
+                    helper, "rsf_pending_provider_machine", PENDING_PROVIDER_FILLERS);
+            setRecipeFilters(aggregate, new RecipeFilterOptions(ReversibleMode.OFF, true, false));
+            AggregatePatternExpander.setSynchronous(false);
+            try {
+                provider.getLogic().getPatternInv().setItemDirect(0, aggregate);
+                provider.getLogic().updatePatterns();
+                assertNoPendingLeak(helper, provider, "right after insert");
+                helper.assertTrue(provider.getLogic().getAvailablePatterns().isEmpty(),
+                        "provider published children before the filtered expansion completed");
+                helper.assertFalse(Objects.requireNonNull(provider.getMainNode().getGrid()).getCraftingService()
+                                .isCraftable(AEItemKey.of(Items.IRON_INGOT)),
+                        "grid can craft a child of a still pending aggregate");
+                helper.assertTrue(tickUntilFilteredChildrenPublished(helper, provider),
+                        "provider never republished after the scheduled expansion completed");
+                assertFilteredChildrenPublished(helper, provider);
+            } finally {
+                AggregatePatternExpander.setSynchronous(true);
+            }
+            helper.succeed();
+        });
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 400)
+    public static void pendingAggregateRecoversAfterGenerationChange(GameTestHelper helper) {
+        BlockPos providerPos = new BlockPos(1, 1, 1);
+        placePendingProvider(helper, providerPos);
+        helper.runAfterDelay(10, () -> {
+            PatternProviderBlockEntity provider = Objects.requireNonNull(blockEntity(helper, providerPos));
+            ItemStack aggregate = recipeFilterAggregateWithFillers(
+                    helper, "rsf_pending_reload_machine", PENDING_PROVIDER_FILLERS);
+            setRecipeFilters(aggregate, new RecipeFilterOptions(ReversibleMode.OFF, true, false));
+            AggregatePatternExpander.setSynchronous(false);
+            try {
+                provider.getLogic().getPatternInv().setItemDirect(0, aggregate);
+                provider.getLogic().updatePatterns();
+                assertNoPendingLeak(helper, provider, "right after insert");
+                // One budgeted tick (at most 256 of 303 recipes) leaves the job mid-way.
+                AggregatePatternExpander.tickServer(helper.getLevel().getServer());
+                assertNoPendingLeak(helper, provider, "mid-way through the first expansion");
+                helper.assertTrue(provider.getLogic().getAvailablePatterns().isEmpty(),
+                        "expansion completed in one tick; the reload would not hit a pending job");
+                // Recipe reload while the expansion is still pending: the job is discarded.
+                RecipeIndexService.invalidate();
+                assertNoPendingLeak(helper, provider, "right after the recipe reload");
+                helper.assertTrue(tickUntilFilteredChildrenPublished(helper, provider),
+                        "provider never published the filtered children after the recipe reload");
+                assertFilteredChildrenPublished(helper, provider);
+            } finally {
+                AggregatePatternExpander.setSynchronous(true);
+            }
+            helper.succeed();
+        });
+    }
+
+    /** First leak a copy-logic host or its grid shows for a pending aggregate, or {@code null}. */
+    private static String pendingFallbackLeak(FakeCopyLogicProvider host) {
+        if (host.ownPatterns().stream().anyMatch(pattern ->
+                pattern instanceof AggregatePatternMarkerDetails marker && !marker.isPending())) {
+            return "host list holds a publishable marker: " + host.ownPatterns();
+        }
+        if (childIds(host.ownPatterns()).contains("rsf-compress")) {
+            return "host list holds the excluded duplicate";
+        }
+        var grid = host.mainNode().getGrid();
+        if (grid == null) {
+            return null;
+        }
+        ICraftingService crafting = grid.getCraftingService();
+        if (crafting.isCraftable(AEItemKey.of(Items.STONE))) {
+            return "grid can craft the pending marker's stand-in output";
+        }
+        for (IPatternDetails pattern : crafting.getCraftingFor(AEItemKey.of(Items.IRON_BLOCK))) {
+            if (pattern instanceof AggregatePatternMarkerDetails) {
+                return "grid published an aggregate marker";
+            }
+            if (pattern instanceof RoutingPatternMetadata metadata && metadata.stableRouteId().equals("rsf-compress")) {
+                return "grid published the excluded duplicate";
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Universal fallback (copy-logic host without a compat layer): the host decodes the aggregate
+     * to a pending marker. The fallback must schedule the expansion and register the completion
+     * refresh, publish nothing meanwhile, and publish the filtered children once it completes.
+     */
+    @GameTest(batch = "provider_compat", template = "empty", timeoutTicks = 400)
+    public static void pendingAggregateFallbackPublishesFilteredChildren(GameTestHelper helper) {
+        BlockPos energyPos = new BlockPos(1, 1, 1);
+        helper.setBlock(energyPos, AEBlocks.CREATIVE_ENERGY_CELL.block());
+        FakeCopyLogicProvider[] host = new FakeCopyLogicProvider[1];
+        String[] leak = {null};
+        boolean previousMode = AggregatePatternExpander.isSynchronous();
+        java.util.function.Supplier<appeng.api.networking.IGridNode> energyNode = () -> {
+            var cell = helper.getLevel().getBlockEntity(helper.absolutePos(energyPos));
+            var node = cell instanceof appeng.me.helpers.IGridConnectedBlockEntity connected
+                    ? connected.getMainNode().getNode() : null;
+            helper.assertTrue(node != null && node.isActive(), "creative energy cell grid is not ready yet");
+            return node;
+        };
+        helper.startSequence()
+                .thenWaitUntil(energyNode::get)
+                .thenExecute(() -> {
+                    AggregatePatternExpander.setSynchronous(false);
+                    try {
+                        ItemStack aggregate = recipeFilterAggregateWithFillers(
+                                helper, "rsf_pending_fallback_machine", PENDING_PROVIDER_FILLERS);
+                        setRecipeFilters(aggregate, new RecipeFilterOptions(ReversibleMode.OFF, true, false));
+                        host[0] = new FakeCopyLogicProvider(helper.getLevel());
+                        host[0].setPattern(aggregate);
+                        helper.assertTrue(host[0].ownPatterns().size() == 1
+                                        && host[0].ownPatterns().get(0) instanceof AggregatePatternMarkerDetails marker
+                                        && marker.isPending(),
+                                "cold rule-active aggregate did not decode to a pending marker");
+                        host[0].connect(helper.absolutePos(energyPos.above()), energyNode.get());
+                        leak[0] = pendingFallbackLeak(host[0]);
+                    } finally {
+                        AggregatePatternExpander.setSynchronous(previousMode);
+                    }
+                })
+                .thenWaitUntil(() -> {
+                    // Checked every tick; a leak is recorded instead of thrown so waiting cannot mask it.
+                    if (leak[0] == null) {
+                        leak[0] = pendingFallbackLeak(host[0]);
+                    }
+                    var grid = host[0].mainNode().getGrid();
+                    helper.assertTrue(grid != null && grid.getCraftingService()
+                                    .isCraftable(AEItemKey.of(Items.GRAVEL)),
+                            "fallback never published the children after the expansion completed");
+                })
+                .thenExecute(() -> {
+                    helper.assertTrue(leak[0] == null, "pending aggregate leaked: " + leak[0]);
+                    List<String> ids = childIds(host[0].ownPatterns());
+                    assertValueEqual(helper, ids.size(), PENDING_PROVIDER_FILLERS + 2,
+                            "host list was not rewritten to exactly the kept children");
+                    assertValueEqual(helper, ids.subList(0, 2), List.of("rsf-decompress", "rsf-compress-copy"),
+                            "host list does not start with the kept rsf children in order");
+                    ICraftingService crafting = host[0].mainNode().getGrid().getCraftingService();
+                    helper.assertTrue(crafting.isCraftable(AEItemKey.of(Items.IRON_INGOT)),
+                            "grid did not receive the kept children");
+                    helper.assertTrue(pendingFallbackLeak(host[0]) == null,
+                            "completed publication leaked: " + pendingFallbackLeak(host[0]));
+                    host[0].destroy();
+                })
+                .thenSucceed();
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 400)
     public static void scheduledExpansionAppliesRecipeFilters(GameTestHelper helper) {
         ItemStack aggregate = recipeFilterAggregate(helper, "rsf_scheduled_machine");
         setRecipeFilters(aggregate, new RecipeFilterOptions(ReversibleMode.KEEP_COMPRESSING, false, false));

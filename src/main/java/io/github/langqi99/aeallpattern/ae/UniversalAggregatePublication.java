@@ -141,6 +141,10 @@ public final class UniversalAggregatePublication {
                 result.add(pattern);
                 continue;
             }
+            if (marker.isPending()) {
+                publishPending(provider, published, marker, expander, result);
+                continue;
+            }
             if (marker.isPlaceholder()) {
                 continue;
             }
@@ -162,6 +166,27 @@ public final class UniversalAggregatePublication {
             }
         }
         return new ArrayList<>(result);
+    }
+
+    /**
+     * A pending marker (recipe set rule active, filtered children not known yet) is never
+     * published, nor are partial children. Calling the expander still matters: it schedules the
+     * expansion and registers the completion refresh that re-reads the host once it is done.
+     */
+    private static void publishPending(Object provider, List<IPatternDetails> published,
+            AggregatePatternMarkerDetails marker, Function<AggregatePatternMarkerDetails, Expansion> expander,
+            Set<IPatternDetails> result) {
+        Expansion expansion = expander.apply(marker);
+        if (expansion == null || !expansion.complete() || expansion.children().isEmpty()) {
+            return;
+        }
+        if (HostPatternListAugmenter.augment(provider, published, marker, expansion.children(), true)) {
+            result.addAll(expansion.children());
+            logHandled(provider.getClass());
+        } else {
+            // Fail closed without the marker: the host would refuse children it does not hold itself.
+            CompatReport.markUnsupportedHost(provider.getClass().getName());
+        }
     }
 
     /** Drops completion refreshes still waiting for a grid; called on server stop. */

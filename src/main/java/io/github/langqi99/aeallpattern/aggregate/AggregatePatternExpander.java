@@ -77,8 +77,10 @@ public final class AggregatePatternExpander {
 
     /**
      * Cold expansions run across server ticks with a small budget per tick so a multi-thousand
-     * recipe aggregate never freezes the server thread. Only the provider-facing path uses this;
-     * tests and decoders keep the synchronous {@link #expand}.
+     * recipe aggregate never freezes the server thread. Provider hosts use this path, and so do
+     * decoders while a recipe set rule is active ({@link #firstChildOrPending} answers pending on
+     * a cold cache); with rules off decoders expand only the first child synchronously, and tests
+     * (synchronous mode) keep the full synchronous {@link #expand}.
      */
     private static final long SCHEDULED_BUDGET_NANOS = 2_000_000L;
     private static final int SCHEDULED_MAX_STEPS_PER_TICK = 256;

@@ -9,9 +9,12 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
 import appeng.api.crafting.IPatternDetails;
+import appeng.api.stacks.AEItemKey;
+import io.github.langqi99.aeallpattern.aggregate.AggregatePatternMarkerDetails;
 import io.github.langqi99.aeallpattern.compat.CompatReport;
 import java.util.ArrayList;
 import java.util.List;
+import net.minecraft.world.item.Items;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
@@ -150,6 +153,80 @@ class UniversalAggregatePublicationTest {
 
         assertEquals(List.of(first, second), result);
         assertEquals(List.of(first, second), host.patterns);
+    }
+
+    /** Pending marker as the decoder builds it (the factory is package-private to the aggregate package). */
+    private static AggregatePatternMarkerDetails pendingMarker() {
+        try {
+            var factory = AggregatePatternMarkerDetails.class.getDeclaredMethod(
+                    "pending", AEItemKey.class, IPatternDetails.class);
+            factory.setAccessible(true);
+            return (AggregatePatternMarkerDetails) factory.invoke(null, AEItemKey.of(Items.PAPER), pattern("stand-in"));
+        } catch (ReflectiveOperationException error) {
+            throw new AssertionError(error);
+        }
+    }
+
+    @Test
+    void pendingMarkerIsExpandedNotPublished() {
+        var host = new CopyLogicHost();
+        var before = pattern("before");
+        var pending = pendingMarker();
+        host.patterns.addAll(List.of(before, pending));
+        int[] calls = {0};
+
+        var result = UniversalAggregatePublication.publishWithStatus(host, host.getAvailablePatterns(), marker -> {
+            calls[0]++;
+            return new UniversalAggregatePublication.Expansion(List.of(pattern("partial")), false);
+        });
+
+        assertEquals(List.of(before), result, "a pending marker or its partial children were published");
+        assertEquals(1, calls[0], "the pending marker must schedule its expansion exactly once");
+        assertTrue(CompatReport.snapshot().unsupportedHosts().isEmpty());
+    }
+
+    @Test
+    void pendingMarkerWithoutChildrenPublishesNothing() {
+        var host = new CopyLogicHost();
+        var before = pattern("before");
+        host.patterns.addAll(List.of(before, pendingMarker()));
+        int[] calls = {0};
+
+        var result = UniversalAggregatePublication.publishWithStatus(host, host.getAvailablePatterns(), marker -> {
+            calls[0]++;
+            return new UniversalAggregatePublication.Expansion(List.of(), false);
+        });
+
+        assertEquals(List.of(before), result, "a pending marker was published while its expansion runs");
+        assertEquals(1, calls[0]);
+    }
+
+    @Test
+    void pendingMarkerPublishesCompleteChildren() {
+        var host = new CopyLogicHost();
+        var before = pattern("before");
+        var first = pattern("child-1");
+        var second = pattern("child-2");
+        host.patterns.addAll(List.of(before, pendingMarker()));
+
+        var result = UniversalAggregatePublication.publishWithStatus(host, host.getAvailablePatterns(),
+                ignored -> new UniversalAggregatePublication.Expansion(List.of(first, second), true));
+
+        assertEquals(List.of(before, first, second), result);
+        assertEquals(List.of(before, first, second), host.patterns);
+    }
+
+    @Test
+    void pendingMarkerIsDroppedWhenHostListMissing() {
+        var host = new OpaqueHost();
+        var before = pattern("before");
+        List<IPatternDetails> published = new ArrayList<>(List.of(before, pendingMarker()));
+
+        var result = UniversalAggregatePublication.publishWithStatus(host, published,
+                ignored -> new UniversalAggregatePublication.Expansion(List.of(pattern("child")), true));
+
+        assertEquals(List.of(before), result, "fail-closed must drop a pending marker, never publish it");
+        assertEquals(java.util.Set.of(OpaqueHost.class.getName()), CompatReport.snapshot().unsupportedHosts());
     }
 
     /** Custom host list that cannot even be iterated. */

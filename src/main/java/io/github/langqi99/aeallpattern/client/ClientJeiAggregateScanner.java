@@ -43,10 +43,6 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.crafting.CraftingRecipe;
-import net.minecraft.world.item.crafting.Ingredient;
-import net.minecraft.world.item.crafting.RecipeType;
-import net.minecraft.world.item.crafting.StonecutterRecipe;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraftforge.event.entity.player.PlayerInteractEvent;
 import net.minecraftforge.fluids.FluidStack;
@@ -350,21 +346,39 @@ public final class ClientJeiAggregateScanner {
         return List.copyOf(job.destination);
     }
 
-    /** Worker-thread scan of vanilla crafting/stonecutting recipes. */
+    /**
+     * Vanilla crafting/stonecutting scan. Recipes and ingredient items are snapshotted here on the
+     * client thread ({@code Ingredient.getItems()} resolves tags lazily and {@code /reload}
+     * replaces them on this thread); the worker only turns the immutable snapshots into patterns.
+     */
     private static void startVanillaScan(
             AggregatePatternKind kind, ScanTarget target, boolean notifyPlayer) {
         var level = net.minecraft.client.Minecraft.getInstance().level;
         if (level == null) {
             return;
         }
-        var manager = level.getRecipeManager();
-        var registryAccess = level.registryAccess();
         ResourceLocation categoryId = kind == AggregatePatternKind.CRAFTING
                 ? RecipeTypes.CRAFTING.getUid()
                 : RecipeTypes.STONECUTTING.getUid();
+        int recipeLimit = AggregatePatternData.configuredRecipeLimit();
+        int alternativeLimit = AggregateInputSlot.configuredAlternativeLimit();
+        long snapshotStart = System.nanoTime();
+        List<VanillaRecipeScan.Snapshot> recipes;
+        try {
+            recipes = VanillaRecipeScan.snapshotAll(kind, level.getRecipeManager(), level.registryAccess());
+        } catch (RuntimeException error) {
+            AeAllPattern.LOGGER.debug("vanilla recipe snapshot failed", error);
+            if (target.replacementLibraryId() != null) {
+                skipRefresh(target, "the recipe scan failed");
+            } else {
+                upload(List.of(), target);
+            }
+            return;
+        }
+        AeAllPattern.LOGGER.debug("Snapshotted {} vanilla {} recipes in {} ms", recipes.size(), kind,
+                (System.nanoTime() - snapshotStart) / 1_000_000L);
         vanillaScanRunning = true;
         Thread worker = new Thread(() -> {
-            int recipeLimit = AggregatePatternData.configuredRecipeLimit();
             List<AggregateRecipe> result = new ArrayList<>();
             Set<String> seen = new HashSet<>();
             int index = 0;
@@ -372,35 +386,20 @@ public final class ClientJeiAggregateScanner {
             boolean aborted = false;
             int[] lastNotify = {0};
             try {
-                if (kind == AggregatePatternKind.CRAFTING) {
-                    List<CraftingRecipe> recipes =
-                            manager.getAllRecipesFor(RecipeType.CRAFTING);
-                    for (CraftingRecipe recipe : recipes) {
-                        if (result.size() >= recipeLimit) {
-                            truncated = true;
-                            break;
-                        }
-                        scanVanillaCrafting(recipe, registryAccess, categoryId, result, seen);
-                        index++;
-                        if (notifyPlayer && index - lastNotify[0] >= PROGRESS_INTERVAL * 5) {
-                            lastNotify[0] = index;
-                            notifyProgress(index, recipes.size());
-                        }
+                for (VanillaRecipeScan.Snapshot recipe : recipes) {
+                    if (result.size() >= recipeLimit) {
+                        truncated = true;
+                        break;
                     }
-                } else {
-                    List<StonecutterRecipe> recipes =
-                            manager.getAllRecipesFor(RecipeType.STONECUTTING);
-                    for (StonecutterRecipe recipe : recipes) {
-                        if (result.size() >= recipeLimit) {
-                            truncated = true;
-                            break;
-                        }
-                        scanVanillaStonecutting(recipe, registryAccess, categoryId, result, seen);
-                        index++;
-                        if (notifyPlayer && index - lastNotify[0] >= PROGRESS_INTERVAL * 5) {
-                            lastNotify[0] = index;
-                            notifyProgress(index, recipes.size());
-                        }
+                    if (kind == AggregatePatternKind.CRAFTING) {
+                        VanillaRecipeScan.scanCrafting(recipe, categoryId, alternativeLimit, result, seen);
+                    } else {
+                        VanillaRecipeScan.scanStonecutting(recipe, categoryId, alternativeLimit, result, seen);
+                    }
+                    index++;
+                    if (notifyPlayer && index - lastNotify[0] >= PROGRESS_INTERVAL * 5) {
+                        lastNotify[0] = index;
+                        notifyProgress(index, recipes.size());
                     }
                 }
             } catch (RuntimeException error) {
@@ -432,112 +431,6 @@ public final class ClientJeiAggregateScanner {
         net.minecraft.client.Minecraft.getInstance().execute(() -> show(
                 "message.aeallpattern.generator.scan_progress",
                 String.valueOf(current), String.valueOf(total)));
-    }
-
-    private static void scanVanillaCrafting(
-            CraftingRecipe recipe,
-            net.minecraft.core.RegistryAccess registryAccess,
-            ResourceLocation categoryId,
-            List<AggregateRecipe> destination,
-            Set<String> seen) {
-        try {
-            List<AggregateInputSlot> inputSlots = new ArrayList<>();
-            for (Ingredient ingredient : recipe.getIngredients()) {
-                if (ingredient.isEmpty()) {
-                    continue;
-                }
-                List<GenericStack> candidates = ingredientCandidates(ingredient);
-                if (candidates.isEmpty()) {
-                    return;
-                }
-                inputSlots.add(new AggregateInputSlot(candidates, Optional.empty()));
-            }
-            ItemStack output = recipe.getResultItem(registryAccess);
-            if (inputSlots.isEmpty() || inputSlots.size() > AggregateRecipe.MAX_INPUTS || output.isEmpty()) {
-                return;
-            }
-            GenericStack out = GenericStack.fromItemStack(output);
-            if (out == null || out.what() == null || out.amount() <= 0) {
-                return;
-            }
-            String normalizedInputs = inputSlots.stream().map(ClientJeiAggregateScanner::normalizeSlot).sorted()
-                    .reduce("", (left, right) -> left + "|" + right);
-            String normalizedOutputs = normalize(out);
-            String recipeIdentity = recipe.getId().toString();
-            RecipeFingerprint fingerprint = new RecipeFingerprint(
-                    "jei:" + AggregatePatternKind.CRAFTING.serializedName() + ":" + categoryId,
-                    recipeIdentity, normalizedInputs, normalizedOutputs, 1);
-            String patternId = fingerprint.stableKey();
-            if (seen.add(patternId)) {
-                destination.add(new AggregateRecipe(
-                        patternId, recipe.getId(), AggregatePatternKind.CRAFTING,
-                        inputSlots.stream().map(AggregateInputSlot::primary).toList(),
-                        inputSlots, List.of(out), 0, 200));
-            }
-        } catch (RuntimeException error) {
-            io.github.langqi99.aeallpattern.AeAllPattern.LOGGER.debug(
-                    "vanilla crafting scan skipped {}", recipe.getId(), error);
-        }
-    }
-
-    private static void scanVanillaStonecutting(
-            StonecutterRecipe recipe,
-            net.minecraft.core.RegistryAccess registryAccess,
-            ResourceLocation categoryId,
-            List<AggregateRecipe> destination,
-            Set<String> seen) {
-        try {
-            var ingredients = recipe.getIngredients();
-            Ingredient ingredient = ingredients.isEmpty() ? Ingredient.EMPTY : ingredients.get(0);
-            List<GenericStack> candidates = ingredientCandidates(ingredient);
-            if (candidates.isEmpty()) {
-                return;
-            }
-            ItemStack output = recipe.getResultItem(registryAccess);
-            if (output.isEmpty()) {
-                return;
-            }
-            GenericStack out = GenericStack.fromItemStack(output);
-            if (out == null || out.what() == null || out.amount() <= 0) {
-                return;
-            }
-            AggregateInputSlot input = new AggregateInputSlot(candidates, Optional.empty());
-            String normalizedInputs = normalizeSlot(input);
-            String normalizedOutputs = normalize(out);
-            String recipeIdentity = recipe.getId().toString();
-            RecipeFingerprint fingerprint = new RecipeFingerprint(
-                    "jei:" + AggregatePatternKind.STONECUTTING.serializedName() + ":" + categoryId,
-                    recipeIdentity, normalizedInputs, normalizedOutputs, 1);
-            String patternId = fingerprint.stableKey();
-            if (seen.add(patternId)) {
-                destination.add(new AggregateRecipe(
-                        patternId, recipe.getId(), AggregatePatternKind.STONECUTTING,
-                        List.of(input.primary()),
-                        List.of(input), List.of(out), 0, 200));
-            }
-        } catch (RuntimeException error) {
-            io.github.langqi99.aeallpattern.AeAllPattern.LOGGER.debug(
-                    "vanilla stonecutting scan skipped {}", recipe.getId(), error);
-        }
-    }
-
-    /** Expands an ingredient into de-duplicated stacks, capped at the slot alternative limit. */
-    private static List<GenericStack> ingredientCandidates(Ingredient ingredient) {
-        LinkedHashMap<String, GenericStack> unique = new LinkedHashMap<>();
-        for (ItemStack stack : ingredient.getItems()) {
-            if (stack == null || stack.isEmpty()) {
-                continue;
-            }
-            GenericStack generic = GenericStack.fromItemStack(stack);
-            if (generic == null || generic.what() == null || generic.amount() <= 0) {
-                continue;
-            }
-            unique.putIfAbsent(normalize(generic), generic);
-            if (unique.size() >= AggregateInputSlot.configuredAlternativeLimit()) {
-                break;
-            }
-        }
-        return List.copyOf(unique.values());
     }
 
     /** Shared paged upload for both the JEI job and the vanilla worker path. */
@@ -1079,12 +972,12 @@ public final class ClientJeiAggregateScanner {
                 ingredient.getClass().getName().equals("io.ticticboom.mods.mm.compat.jei.ingredient.energy.EnergyStack"));
     }
 
-    private static String normalize(GenericStack stack) {
+    static String normalize(GenericStack stack) {
         return stack.what().getType().getId() + "*" + stack.what().getId()
                 + "*" + stack.amount() + "*" + stack.what();
     }
 
-    private static String normalizeSlot(AggregateInputSlot slot) {
+    static String normalizeSlot(AggregateInputSlot slot) {
         String tag = slot.itemTag().map(ResourceLocation::toString).orElse("-");
         return tag + slot.alternatives().stream()
                 .map(ClientJeiAggregateScanner::normalize)

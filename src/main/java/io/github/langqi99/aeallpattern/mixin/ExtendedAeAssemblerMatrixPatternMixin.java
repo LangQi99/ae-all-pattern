@@ -4,12 +4,13 @@ package io.github.langqi99.aeallpattern.mixin;
 import appeng.api.crafting.IPatternDetails;
 import appeng.api.inventories.InternalInventory;
 import appeng.blockentity.crafting.IMolecularAssemblerSupportedPattern;
-import io.github.langqi99.aeallpattern.AeAllPattern;
 import io.github.langqi99.aeallpattern.aggregate.AggregatePatternMarkerDetails;
 import io.github.langqi99.aeallpattern.aggregate.AggregateProviderExpansion;
+import io.github.langqi99.aeallpattern.compat.CompatLog;
 import io.github.langqi99.aeallpattern.util.Reflect;
 import java.util.List;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.entity.BlockEntity;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Pseudo;
 import org.spongepowered.asm.mixin.Unique;
@@ -33,7 +34,7 @@ public abstract class ExtendedAeAssemblerMatrixPatternMixin {
     @SuppressWarnings("unchecked")
     private void aeallpattern$expandAggregatePatterns(CallbackInfo callback) {
         try {
-            Level level = (Level) Reflect.invoke(this, "getLevel");
+            Level level = ((Object) this) instanceof BlockEntity entity ? entity.getLevel() : null;
             List<IPatternDetails> patterns = Reflect.field(this, "patterns", List.class);
             InternalInventory inventory = Reflect.field(this, "patternInventory", InternalInventory.class);
             if (level == null || patterns == null || inventory == null) {
@@ -46,8 +47,8 @@ public abstract class ExtendedAeAssemblerMatrixPatternMixin {
                     patterns.add(pattern);
                 }
             });
-        } catch (ReflectiveOperationException | RuntimeException error) {
-            AeAllPattern.LOGGER.debug("Could not expand assembler-matrix aggregate patterns", error);
+        } catch (RuntimeException error) {
+            CompatLog.warnOnce(getClass(), "Could not expand assembler-matrix aggregate patterns", error);
         }
     }
 
@@ -57,7 +58,7 @@ public abstract class ExtendedAeAssemblerMatrixPatternMixin {
         try {
             Reflect.invoke(this, "updatePatterns");
         } catch (ReflectiveOperationException | RuntimeException error) {
-            AeAllPattern.LOGGER.debug("Could not refresh assembler-matrix patterns", error);
+            CompatLog.warnOnce(getClass(), "Could not refresh assembler-matrix patterns", error);
         } finally {
             aeallpattern$rerunning = false;
         }

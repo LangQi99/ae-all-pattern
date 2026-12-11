@@ -4,11 +4,13 @@ package io.github.langqi99.aeallpattern.mixin;
 import appeng.api.crafting.IPatternDetails;
 import appeng.api.inventories.InternalInventory;
 import appeng.blockentity.crafting.IMolecularAssemblerSupportedPattern;
-import io.github.langqi99.aeallpattern.AeAllPattern;
 import io.github.langqi99.aeallpattern.aggregate.AggregateProviderExpansion;
+import io.github.langqi99.aeallpattern.compat.CompatLog;
+import io.github.langqi99.aeallpattern.compat.SuperMatrixPatternSources;
 import io.github.langqi99.aeallpattern.util.Reflect;
 import java.util.List;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.entity.BlockEntity;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Pseudo;
 import org.spongepowered.asm.mixin.injection.At;
@@ -30,12 +32,11 @@ public abstract class ExtendedAePlusSuperAssemblerMatrixMixin {
             if (core == null) {
                 return;
             }
-            Level level = (Level) Reflect.invoke(core, "getLevel");
-            @SuppressWarnings("unchecked")
-            List<Object> sources = (List<Object>) Reflect.invoke(this, "getPatternInventorySources");
-            List<IPatternDetails> patterns = new java.util.ArrayList<>(callback.getReturnValue());
-            for (Object source : sources) {
-                InternalInventory inventory = (InternalInventory) Reflect.invoke(source, "inventory");
+            Level level = core instanceof BlockEntity entity ? entity.getLevel() : null;
+            List<InternalInventory> inventories = SuperMatrixPatternSources.inventories(this);
+            List<IPatternDetails> patterns = SuperMatrixPatternSources.withoutMarkers(
+                    callback.getReturnValue(), SuperMatrixPatternSources::isAggregateMarker);
+            for (InternalInventory inventory : inventories) {
                 AggregateProviderExpansion.expandSlots(inventory, level, aeallpattern$refresh, pattern -> {
                     if (pattern instanceof IMolecularAssemblerSupportedPattern) {
                         patterns.add(pattern);
@@ -44,7 +45,8 @@ public abstract class ExtendedAePlusSuperAssemblerMatrixMixin {
             }
             callback.setReturnValue(List.copyOf(patterns));
         } catch (ReflectiveOperationException | RuntimeException error) {
-            AeAllPattern.LOGGER.debug("Could not expand super assembler-matrix aggregate patterns", error);
+            CompatLog.warnOnce(getClass(), "Could not expand super assembler-matrix aggregate patterns; "
+                    + "aggregate patterns will not appear in this ExtendedAE Plus version", error);
         }
     }
 
@@ -53,7 +55,7 @@ public abstract class ExtendedAePlusSuperAssemblerMatrixMixin {
         try {
             Reflect.invoke(this, "refreshCraftingProvider");
         } catch (ReflectiveOperationException | RuntimeException error) {
-            AeAllPattern.LOGGER.debug("Could not refresh super assembler matrix", error);
+            CompatLog.warnOnce(getClass(), "Could not refresh super assembler matrix", error);
         }
     }
 }

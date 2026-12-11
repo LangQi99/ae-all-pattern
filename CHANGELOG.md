@@ -4,6 +4,12 @@
 
 - Restore Aggregate Pattern recipes in ME Packaging Providers after a restart or chunk reload, and update loaded providers when a catalog is replaced.
 - World-entry rescans now use the same workstation mapping as a first scan, and keep the saved catalog when the recipe viewer cannot find or read the machine's recipes.
+- Addon support: aggregate patterns now publish through a universal fallback for unknown pattern providers, are accepted by MEGA pattern providers, and work with ExtendedAE Plus 1.6.3 super assembler matrices (no duplicate marker next to the children). Addon mixins are optional, never hard dependencies, and compatibility failures are logged once at WARN and listed in the status output. Every non-item, non-fluid AE key type is treated like chemicals in aggregate filters.
+- Other pattern mods' injectors on AE2's pattern refresh now run, so mae2 and ExtendedAE Plus keep syncing; ExtendedAE Plus smart doubling applies to shared cached aggregate children, so the last-updated provider's setting applies to every provider holding that aggregate.
+- Robustness: recipe-viewer scans no longer read game state off-thread, an EMI scan that fails to finish no longer crashes the client tick, a second click during an EMI scan no longer starts a JEI scan, aggregate uploads are limited per player and leftover pages cannot pin an upload slot, pending expansions and per-server state are cleared on server stop, and the expansion cache size is configurable.
+- Performance: recipe stable keys and reflective lookups are cached.
+- Add a German translation and guide book, German remove-chemicals labels that fit the toggle width, and scrolling of the aggregate selection grid by rows.
+- Release verification now checks the manifest's Mixin configs; add Project Infinity acceptance tests and a pack-version CI profile.
 
 ## 0.2.8-beta.1 - 2026-10-28
 

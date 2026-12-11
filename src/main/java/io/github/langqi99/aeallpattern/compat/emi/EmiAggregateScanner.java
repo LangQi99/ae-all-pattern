@@ -15,7 +15,6 @@ import io.github.langqi99.aeallpattern.recipe.RecipeFingerprint;
 import io.netty.buffer.Unpooled;
 import java.lang.reflect.Method;
 import java.util.*;
-import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicBoolean;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.*;
@@ -27,14 +26,49 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.*;
 import net.minecraft.world.level.block.*;
 import net.minecraft.world.level.material.Fluid;
+import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.fluids.FluidStack;
 
 public final class EmiAggregateScanner {
+    /**
+     * Converting an EMI recipe reads {@code EmiIngredient.getEmiStacks()}, which resolves tags
+     * lazily and races with {@code /reload} off-thread. Conversion therefore runs on the client
+     * thread, spread over ticks with the same per-tick budget as the JEI scan.
+     */
+    private static final long SCAN_BUDGET_NANOS = 2_500_000L;
     private static final AtomicBoolean RUNNING = new AtomicBoolean();
+    /** Client thread only. */
+    private static ScanJob activeJob;
     private EmiAggregateScanner() {}
 
     public static boolean isBusy() {
         return RUNNING.get();
+    }
+
+    /** Client tick pump: advances the active scan within the per-tick budget. */
+    public static void onClientTick(TickEvent.ClientTickEvent event) {
+        if (event.phase != TickEvent.Phase.END) return;
+        ScanJob job = activeJob;
+        if (job == null) return;
+        if (Minecraft.getInstance().level == null) {
+            activeJob = null;
+            RUNNING.set(false);
+            return;
+        }
+        if (!job.step()) return;
+        activeJob = null;
+        try {
+            job.finish();
+        } catch (RuntimeException error) {
+            // Never let a failed upload crash the client tick; a refresh must not stall the queue.
+            AeAllPattern.LOGGER.warn("EMI aggregate scan for {} failed to finish", job.catalystId, error);
+            if (job.replacementLibraryId != null) {
+                AggregateStartupRefreshService.skipCurrent(job.replacementLibraryId, job.catalystId,
+                        "the EMI scan could not be uploaded");
+            }
+        } finally {
+            RUNNING.set(false);
+        }
     }
 
     public static boolean scan(BlockPos pos) {
@@ -61,13 +95,16 @@ public final class EmiAggregateScanner {
         List<EmiRecipe> candidates = categories.stream().filter(category -> category.getId().equals(categoryId))
                 .flatMap(c -> manager.getRecipes(c).stream())
                 .toList();
-        if (candidates.isEmpty() || !RUNNING.compareAndSet(false, true)) return false;
+        if (candidates.isEmpty()) return false;
+        if (!RUNNING.compareAndSet(false, true)) {
+            // Already scanning: swallow the click instead of starting a second scan via JEI.
+            show("message.aeallpattern.generator.scan_started");
+            return true;
+        }
         var connection = minecraft.getConnection();
         if (connection == null) { RUNNING.set(false); return true; }
         ResourceLocation catalystId = BuiltInRegistries.BLOCK.getKey(block);
-        CompletableFuture.runAsync(() -> buildAndSend(machinePos, catalystId, block.getDescriptionId(), null,
-                candidates))
-                .whenComplete((ignored, error) -> RUNNING.set(false));
+        activeJob = new ScanJob(machinePos, catalystId, block.getDescriptionId(), null, candidates);
         return true;
     }
 
@@ -114,11 +151,9 @@ public final class EmiAggregateScanner {
                     .filter(category -> category.getId().equals(categoryId))
                     .flatMap(category -> manager.getRecipes(category).stream())
                     .toList();
-            var connection = minecraft.getConnection();
-            CompletableFuture.runAsync(() -> buildAndSend(
+            activeJob = new ScanJob(
                     BlockPos.ZERO, entry.catalystId(), entry.machineTranslationKey(), entry.libraryId(),
-                    candidates))
-                    .whenComplete((ignored, error) -> RUNNING.set(false));
+                    candidates);
             return true;
         } catch (RuntimeException error) {
             RUNNING.set(false);
@@ -127,34 +162,57 @@ public final class EmiAggregateScanner {
         }
     }
 
-    private static void buildAndSend(
-            BlockPos pos, ResourceLocation catalystId, String machineName, UUID replacementLibraryId,
-            List<EmiRecipe> candidates) {
-        List<AggregateRecipe> recipes = new ArrayList<>();
-        Set<String> ids = new HashSet<>();
-        int rejected = 0;
-        int encodingFailed = 0;
-        RuntimeException firstError = null;
-        for (EmiRecipe recipe : candidates) {
-            try {
-                Optional<AggregateRecipe> converted = toAggregate(recipe, ids);
-                if (converted.isEmpty()) {
-                    rejected++;
-                } else if (canEncode(converted.orElseThrow())) {
-                    recipes.add(converted.orElseThrow());
-                } else {
-                    encodingFailed++;
-                }
-            } catch (RuntimeException error) {
-                rejected++;
-                if (firstError == null) firstError = error;
-            }
+    /** One scan, converted on the client thread a few recipes per tick. */
+    private static final class ScanJob {
+        private final BlockPos pos;
+        private final ResourceLocation catalystId;
+        private final String machineName;
+        private final UUID replacementLibraryId;
+        private final List<EmiRecipe> candidates;
+        private final List<AggregateRecipe> recipes = new ArrayList<>();
+        private final Set<String> ids = new HashSet<>();
+        private int cursor;
+        private int rejected;
+        private int encodingFailed;
+        private RuntimeException firstError;
+
+        private ScanJob(BlockPos pos, ResourceLocation catalystId, String machineName, UUID replacementLibraryId,
+                List<EmiRecipe> candidates) {
+            this.pos = pos;
+            this.catalystId = catalystId;
+            this.machineName = machineName;
+            this.replacementLibraryId = replacementLibraryId;
+            this.candidates = candidates;
         }
-        AeAllPattern.LOGGER.info(
-                "EMI aggregate scan {}: candidates={}, accepted={}, rejected={}, encodingFailed={}",
-                catalystId, candidates.size(), recipes.size(), rejected, encodingFailed, firstError);
-        if (recipes.isEmpty()) {
-            Minecraft.getInstance().execute(() -> {
+
+        /** Converts recipes until the tick budget is spent; true once every candidate was read. */
+        private boolean step() {
+            long deadline = System.nanoTime() + SCAN_BUDGET_NANOS;
+            while (cursor < candidates.size()) {
+                EmiRecipe recipe = candidates.get(cursor++);
+                try {
+                    Optional<AggregateRecipe> converted = toAggregate(recipe, ids);
+                    if (converted.isEmpty()) {
+                        rejected++;
+                    } else if (canEncode(converted.orElseThrow())) {
+                        recipes.add(converted.orElseThrow());
+                    } else {
+                        encodingFailed++;
+                    }
+                } catch (RuntimeException error) {
+                    rejected++;
+                    if (firstError == null) firstError = error;
+                }
+                if (System.nanoTime() >= deadline) break;
+            }
+            return cursor >= candidates.size();
+        }
+
+        private void finish() {
+            AeAllPattern.LOGGER.info(
+                    "EMI aggregate scan {}: candidates={}, accepted={}, rejected={}, encodingFailed={}",
+                    catalystId, candidates.size(), recipes.size(), rejected, encodingFailed, firstError);
+            if (recipes.isEmpty()) {
                 if (replacementLibraryId == null) {
                     show("message.aeallpattern.generator.no_item_recipes");
                 } else if (!candidates.isEmpty()) {
@@ -164,17 +222,16 @@ public final class EmiAggregateScanner {
                     ClientJeiAggregateScanner.uploadRefresh(
                             List.of(), replacementLibraryId, catalystId, machineName);
                 }
-            });
-            return;
-        }
-        Minecraft.getInstance().execute(() -> {
+                return;
+            }
+            List<AggregateRecipe> frozen = List.copyOf(recipes);
             if (replacementLibraryId == null) {
-                ClientJeiAggregateScanner.upload(recipes, pos, machineName, catalystId);
+                ClientJeiAggregateScanner.upload(frozen, pos, machineName, catalystId);
             } else {
                 ClientJeiAggregateScanner.uploadRefresh(
-                        recipes, replacementLibraryId, catalystId, machineName);
+                        frozen, replacementLibraryId, catalystId, machineName);
             }
-        });
+        }
     }
 
     private static boolean canEncode(AggregateRecipe recipe) {

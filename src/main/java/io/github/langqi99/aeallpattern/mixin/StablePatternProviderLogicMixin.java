@@ -7,6 +7,7 @@ import io.github.langqi99.aeallpattern.AeAllPattern;
 import io.github.langqi99.aeallpattern.aggregate.AggregatePatternMarkerDetails;
 import io.github.langqi99.aeallpattern.aggregate.AggregateProviderExpansion;
 import io.github.langqi99.aeallpattern.aggregate.AggregateProviderRefreshService;
+import io.github.langqi99.aeallpattern.compat.CompatLog;
 import io.github.langqi99.aeallpattern.util.Reflect;
 import java.util.List;
 import java.util.Set;
@@ -69,7 +70,7 @@ public abstract class StablePatternProviderLogicMixin {
                 AeAllPattern.LOGGER.debug("Packaged pattern provider: scheduled aggregate expansion pending");
             }
         } catch (RuntimeException error) {
-            AeAllPattern.LOGGER.debug("Could not expand aggregate patterns for a packaged provider", error);
+            CompatLog.warnOnce(getClass(), "Could not expand aggregate patterns for a packaged provider", error);
         }
     }
 
@@ -102,7 +103,7 @@ public abstract class StablePatternProviderLogicMixin {
             method.setAccessible(true);
             method.invoke(this);
         } catch (ReflectiveOperationException | RuntimeException error) {
-            AeAllPattern.LOGGER.debug("Could not re-run packaged provider updatePatterns", error);
+            CompatLog.warnOnce(getClass(), "Could not re-run packaged provider updatePatterns", error);
         } finally {
             aeallpattern$rerunning = false;
         }

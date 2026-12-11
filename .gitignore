@@ -22,3 +22,7 @@ logs/
 AGENTS.md
 local.properties
 secrets.properties
+
+# Local Project Infinity jars for compat inventory (never commit)
+tools/pack-jars/
+mods.zip

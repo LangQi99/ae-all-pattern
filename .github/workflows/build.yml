@@ -342,6 +342,19 @@ jobs:
               -Pruntime_mekanism_addons=false
               -Pexpected_test_mods=packagedauto,packagedexcrafting,extendedcrafting,cucumber
               -Pforbidden_test_mods=jei,emi,toomanyrecipeviewers
+          # Addon versions of the Project Infinity modpack (ExtendedAE 1.4.18 stands in for
+          # the CurseForge-only 1.4.21; Neo ECO 20.4.2 does not launch in the dev runtime).
+          - name: Project-Infinity-pack
+            properties: >-
+              -Pae2_version=15.4.11 -Pexpected_ae2_version=15.4.11
+              -Pruntime_pack_infinity=true
+              -Pruntime_jei=false -Pruntime_emi=false -Pruntime_mekanism=false
+              -Pruntime_mystical_agriculture=false -Pruntime_create=false
+              -Pruntime_industrial_foregoing=false -Pruntime_neoecoae=false
+              -Pruntime_ae_provider_addons=false -Pruntime_extendedae_plus=false
+              -Pruntime_packaged_addons=false -Pruntime_mekanism_addons=false
+              -Pexpected_test_mods=aeallpattern,ae2,expatternprovider,extendedae_plus,advanced_ae,packagedauto,mekanism,appmek,jei
+              -Pforbidden_test_mods=emi,toomanyrecipeviewers,neoecoae
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4

@@ -69,6 +69,7 @@ import net.minecraft.core.Direction;
 import net.minecraft.core.GlobalPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.gametest.framework.GameTestAssertException;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
@@ -141,6 +142,8 @@ public final class CoreGameTests {
                 Map.entry("ae2cs", List.of(
                         "io.github.lounode.ae2cs.common.me.logic.IntegratedInterfaceLogic",
                         "io.github.lounode.ae2cs.common.me.logic.MirrorPatternProviderLogic")),
+                Map.entry("megacells", List.of(
+                        "gripe._90.megacells.block.MEGAPatternProviderBlock")),
                 Map.entry("neoecoae", List.of(
                         "cn.dancingsnow.neoecoae.blocks.entity.crafting.ECOCraftingPatternBusBlockEntity")),
                 Map.entry("expatternprovider", List.of(
@@ -1196,6 +1199,58 @@ public final class CoreGameTests {
             helper.assertTrue(Objects.requireNonNull(provider.getMainNode().getGrid()).getCraftingService()
                             .isCraftable(AEItemKey.of(firstOutput)),
                     "AE network crafting service did not receive the expanded aggregate pattern");
+            helper.succeed();
+        });
+    }
+
+    /**
+     * Other mods (mae2's pattern P2P refresh, ExtendedAE Plus' smart doubling) hook the TAIL of
+     * AE2's {@code updatePatterns}. The aggregate expansion must let AE2's body finish so those
+     * hooks run, and they must already see the published children instead of the marker. The
+     * GameTest-only probe mixin from {@code aeallpattern.gametest.mixins.json} stands in for them.
+     */
+    @GameTest(template = "empty", timeoutTicks = 80)
+    public static void updatePatternsLetsOtherTailInjectorsRun(GameTestHelper helper) {
+        BlockPos providerPos = new BlockPos(1, 1, 1);
+        BlockPos energyPos = new BlockPos(1, 1, 2);
+        BlockPos furnacePos = new BlockPos(3, 1, 1);
+        helper.setBlock(providerPos, AEBlocks.PATTERN_PROVIDER.block());
+        helper.setBlock(energyPos, AEBlocks.CREATIVE_ENERGY_CELL.block());
+        helper.setBlock(furnacePos, Blocks.FURNACE);
+
+        helper.runAfterDelay(10, () -> {
+            PatternProviderBlockEntity provider = Objects.requireNonNull(blockEntity(helper, providerPos));
+            FurnaceBlockEntity furnace = Objects.requireNonNull(blockEntity(helper, furnacePos));
+            var adapter = MachineAdapterRegistry.find(helper.getLevel(), furnace).orElseThrow();
+            var catalog = RecipeIndexService.catalog(helper.getLevel(), furnace, adapter);
+            ItemStack aggregate = new ItemStack(ModItems.AGGREGATE_PATTERN.get());
+            AggregatePatternData captured = AggregatePatternData.capture(furnace, adapter, catalog);
+            var ref = AggregatePatternLibrary.get(helper.getLevel().getServer()).put(
+                    helper.getLevel().getServer(), BuiltInRegistries.BLOCK.getKey(Blocks.FURNACE),
+                    captured.machineTranslationKey(), captured.recipes());
+            ModDataComponents.setAggregatePattern(aggregate, ref);
+
+            var logic = provider.getLogic();
+            logic.getPatternInv().setItemDirect(0, aggregate);
+            logic.updatePatterns();
+
+            List<?> seenAtTail;
+            try {
+                // Reflective: the probe is GameTest-only and absent from the release jar.
+                seenAtTail = (List<?>) Class.forName(
+                                "io.github.langqi99.aeallpattern.gametest.probe.UpdatePatternsTailProbe")
+                        .getMethod("lastSeen", Object.class).invoke(null, logic);
+            } catch (ReflectiveOperationException error) {
+                throw new GameTestAssertException("TAIL probe is not loaded: " + error);
+            }
+            helper.assertTrue(seenAtTail != null,
+                    "a TAIL injector on PatternProviderLogic.updatePatterns never ran");
+            assertValueEqual(helper, seenAtTail.size(), catalog.recipes().size(),
+                    "TAIL injectors did not see every published child pattern");
+            helper.assertTrue(seenAtTail.stream().noneMatch(AggregatePatternMarkerDetails.class::isInstance),
+                    "TAIL injectors saw the aggregate marker instead of its children");
+            assertValueEqual(helper, logic.getAvailablePatterns().size(), catalog.recipes().size(),
+                    "one aggregate item did not publish every child pattern");
             helper.succeed();
         });
     }
@@ -2856,6 +2911,52 @@ public final class CoreGameTests {
     }
 
     @GameTest(template = "empty", timeoutTicks = 60)
+    public static void serverStopClearsPendingExpansions(GameTestHelper helper) {
+        net.minecraft.server.MinecraftServer server = helper.getLevel().getServer();
+        ItemStack cached = cacheTestAggregate(helper, "server_stop_cached", 0);
+        List<AggregateRecipe> recipes = new ArrayList<>();
+        for (int index = 0; index < 600; index++) {
+            recipes.add(new AggregateRecipe(
+                    "server-stop-" + index,
+                    new ResourceLocation("aeallpattern", "server_stop_" + index),
+                    AggregatePatternKind.PROCESSING,
+                    List.of(Objects.requireNonNull(GenericStack.fromItemStack(new ItemStack(Items.RAW_COPPER, 1 + index % 64)))),
+                    List.of(Objects.requireNonNull(GenericStack.fromItemStack(new ItemStack(Items.COPPER_INGOT)))),
+                    1));
+        }
+        AggregatePatternRef ref = AggregatePatternLibrary.get(server).put(
+                server, new ResourceLocation("aeallpattern", "server_stop_pending"),
+                "block.aeallpattern.native_pattern_test_machine", recipes);
+        ItemStack pending = new ItemStack(ModItems.AGGREGATE_PATTERN.get());
+        ModDataComponents.setAggregatePattern(pending, ref);
+
+        assertValueEqual(helper, AggregatePatternExpander.expand(cached, helper.getLevel()).size(), 1,
+                "server-stop cache aggregate did not expand");
+        AggregatePatternExpander.setSynchronous(false);
+        try {
+            boolean[] calledBack = {false};
+            helper.assertFalse(AggregatePatternExpander.expandScheduledWithStatus(
+                            pending, helper.getLevel(), () -> calledBack[0] = true).complete(),
+                    "600-recipe aggregate should start as a pending scheduled expansion");
+
+            AggregatePatternExpander.clearServerState(server);
+            for (int tick = 0; tick < 50; tick++) {
+                AggregatePatternExpander.tickServer(server);
+            }
+            helper.assertFalse(calledBack[0],
+                    "a pending expansion survived server stop and called back into its old provider");
+            AggregatePatternExpander.ScheduledExpansion afterStop =
+                    AggregatePatternExpander.expandScheduledWithStatus(cached, helper.getLevel(), null);
+            helper.assertFalse(afterStop.complete(), "server stop kept the expansion cache");
+        } finally {
+            // Drop the job the cache check just scheduled.
+            AggregatePatternExpander.clearServerState(server);
+            AggregatePatternExpander.setSynchronous(true);
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 60)
     public static void scheduledExpansionRetriesAfterRecipeReload(GameTestHelper helper) {
         AggregatePatternRef ref = AggregatePatternLibrary.get(helper.getLevel().getServer()).put(
                 helper.getLevel().getServer(),
@@ -3121,6 +3222,46 @@ public final class CoreGameTests {
     @SuppressWarnings("unchecked")
     private static <T extends BlockEntity> T blockEntity(GameTestHelper helper, BlockPos pos) {
         return (T) helper.getBlockEntity(pos);
+    }
+
+    /** One single-recipe aggregate per index; all share the child so expansion is a cache hit. */
+    private static ItemStack cacheTestAggregate(GameTestHelper helper, String family, int index) {
+        AggregateRecipe recipe = new AggregateRecipe(
+                "expansion-cache-test",
+                new ResourceLocation("aeallpattern", "expansion_cache_test"),
+                AggregatePatternKind.PROCESSING,
+                List.of(Objects.requireNonNull(GenericStack.fromItemStack(new ItemStack(Items.COBBLESTONE)))),
+                List.of(Objects.requireNonNull(GenericStack.fromItemStack(new ItemStack(Items.GRAVEL)))),
+                1);
+        net.minecraft.server.MinecraftServer server = helper.getLevel().getServer();
+        AggregatePatternRef ref = AggregatePatternLibrary.get(server).put(
+                server, new ResourceLocation("aeallpattern", family + "_" + index),
+                "block.aeallpattern.native_pattern_test_machine", List.of(recipe));
+        ItemStack aggregate = new ItemStack(ModItems.AGGREGATE_PATTERN.get());
+        ModDataComponents.setAggregatePattern(aggregate, ref);
+        return aggregate;
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 100)
+    public static void expansionCacheHoldsConfiguredEntries(GameTestHelper helper) {
+        List<ItemStack> aggregates = new ArrayList<>();
+        for (int index = 0; index < 300; index++) {
+            ItemStack aggregate = cacheTestAggregate(helper, "expansion_cache_test", index);
+            assertValueEqual(helper, AggregatePatternExpander.expand(aggregate, helper.getLevel()).size(), 1,
+                    "cache-test aggregate did not expand");
+            aggregates.add(aggregate);
+        }
+        // Outside synchronous mode a cache miss would schedule a new pending job (complete=false).
+        AggregatePatternExpander.setSynchronous(false);
+        AggregatePatternExpander.ScheduledExpansion first;
+        try {
+            first = AggregatePatternExpander.expandScheduledWithStatus(aggregates.get(0), helper.getLevel(), null);
+        } finally {
+            AggregatePatternExpander.setSynchronous(true);
+        }
+        helper.assertTrue(first.complete() && first.children().size() == 1,
+                "the first of 300 aggregates was evicted from the expansion cache");
+        helper.succeed();
     }
 
     private static void assertValueEqual(

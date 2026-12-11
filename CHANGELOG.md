@@ -2,7 +2,11 @@
 
 ## Unreleased
 
+## 0.2.10-beta.1 - 2026-12-11
+
 - Aggregate patterns: three optional recipe set rules per pattern (all off by default): "Reversible recipes" (Off / Keep compressing / Drop both), "Merge duplicate recipes" (keeps the smallest recipe ID) and "Skip recipes with hidden items" (JEI scans only). They apply after the selection and per-recipe switches on every expansion, longer cycles (3+ recipes) are only counted, and the settings show a status line while the selection screen dims excluded recipes with a tooltip. Pattern Linker and packaged-machine bindings are not covered yet (LangQi99/ae-all-pattern#40, LangQi99/ae-all-pattern#39).
+- Aggregate patterns with a recipe set rule no longer stall the server tick when their cache is cold (after `/reload` or a restart): they expand in the background across ticks and are briefly not orderable until the filtered children are ready; providers never publish unfiltered partial recipe lists, and addon providers (Adv, Stable, Pigmee, AE2CS, ExtendedAE assembler matrix) now republish after a cold expansion. The pattern editor cannot unwrap such a pattern while it is still expanding. On pattern providers that the universal fallback reports as unsupported, such an aggregate stays unorderable after a restart or `/reload` until the pattern is re-inserted or its chunk reloads.
+- Performance: Pattern Linker bindings are indexed by anchor, the active Tianshu router is cached per grid, adapter recipe sort keys are hashed once per recipe, provider refresh tracking is identity-based, aggregate search queries are parsed once per request, and the Linker dispatch queue is compacted in one pass with a cached busy check.
 
 ## 0.2.9-beta.1 - 2026-12-09
 

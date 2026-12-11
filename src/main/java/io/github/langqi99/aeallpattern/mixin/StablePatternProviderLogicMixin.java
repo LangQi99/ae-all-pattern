@@ -33,8 +33,6 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 @Pseudo
 @Mixin(targets = "com.moakiee.ae2lt.packaged.patternprovider.StablePatternProviderLogic", remap = false)
 public abstract class StablePatternProviderLogicMixin {
-    @Unique private boolean aeallpattern$rerunning;
-
     @Inject(method = "updatePatterns",
             at = @At(value = "INVOKE",
                     target = "Lappeng/api/networking/crafting/ICraftingProvider;"
@@ -63,7 +61,7 @@ public abstract class StablePatternProviderLogicMixin {
             patterns.removeIf(AggregatePatternMarkerDetails.class::isInstance);
 
             Set<?> patternInputs = Reflect.field(self, "patternInputs", Set.class);
-            Runnable rerun = aeallpattern$rerunning ? null : this::aeallpattern$rerunUpdatePatterns;
+            Runnable rerun = this::aeallpattern$rerunUpdatePatterns;
             boolean pending = AggregateProviderExpansion.expandSlots(
                     inventory, level, rerun, pattern -> publish(pattern, patterns, patternInputs));
             if (pending) {
@@ -97,15 +95,12 @@ public abstract class StablePatternProviderLogicMixin {
     /** Re-runs the host refresh so the completed scheduled expansion gets published. */
     @Unique
     private void aeallpattern$rerunUpdatePatterns() {
-        aeallpattern$rerunning = true;
         try {
             java.lang.reflect.Method method = ((Object) this).getClass().getMethod("updatePatterns");
             method.setAccessible(true);
             method.invoke(this);
         } catch (ReflectiveOperationException | RuntimeException error) {
             CompatLog.warnOnce(getClass(), "Could not re-run packaged provider updatePatterns", error);
-        } finally {
-            aeallpattern$rerunning = false;
         }
     }
 }

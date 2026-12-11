@@ -397,4 +397,194 @@ public final class LinkerOperationGameTests {
             helper.succeed();
         });
     }
+
+    private static BindingRecord bindSecondFurnace(GameTestHelper helper, Fixture f, BlockPos pos) {
+        helper.setBlock(pos, Blocks.FURNACE);
+        var level = helper.getLevel();
+        var furnace = (FurnaceBlockEntity) level.getBlockEntity(helper.absolutePos(pos));
+        var adapter = MachineAdapterRegistry.find(level, furnace).orElseThrow();
+        var binding = new BindingRecord(1, UUID.randomUUID(), UUID.randomUUID(),
+                GlobalPos.of(level.dimension(), f.linker.getBlockPos()), GlobalPos.of(level.dimension(), furnace.getBlockPos()),
+                Direction.NORTH, BlockEntityFingerprint.of(f.linker), BlockEntityFingerprint.of(furnace),
+                adapter.id().toString(), adapter.schemaVersion(), level.getGameTime(), level.getGameTime());
+        BindingSavedData.get(level.getServer()).put(binding);
+        return binding;
+    }
+
+    private static ItemStack named(String name) {
+        ItemStack stack = new ItemStack(Items.RAW_IRON);
+        stack.setHoverName(Component.literal(name));
+        return stack;
+    }
+
+    /** Queue entries in order: "A" for plain raw iron, otherwise the entry's custom name. */
+    private static List<String> queueLabels(IncomingBuffer buffer) {
+        return buffer.recoverableDrops().stream()
+                .map(stack -> stack.hasCustomHoverName() ? stack.getHoverName().getString() : "A")
+                .toList();
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 40)
+    public static void bufferDispatchKeepsQueueOrder(GameTestHelper helper) {
+        var f = setup(helper);
+        var b = bindSecondFurnace(helper, f, new BlockPos(3, 1, 3));
+        var blockedFurnace = (FurnaceBlockEntity) helper.getLevel().getBlockEntity(helper.absolutePos(new BlockPos(3, 1, 3)));
+        // Raw iron cannot go into a furnace whose input holds cobblestone: every B attempt is refused.
+        blockedFurnace.setItem(0, new ItemStack(Items.COBBLESTONE));
+        var level = helper.getLevel();
+        f.linker.setOperationOptions(LinkerOperationOptions.DEFAULT);
+        var buffer = new IncomingBuffer();
+        ItemStack ingot = new ItemStack(Items.IRON_INGOT);
+        buffer.enqueue(f.binding, "iron", f.recipe, List.of(new ItemStack(Items.RAW_IRON)), ingot, 200, true);
+        buffer.enqueue(b, "iron", f.recipe, List.of(named("B1")), ingot, 200, true);
+        buffer.enqueue(f.binding, "iron", f.recipe, List.of(new ItemStack(Items.RAW_IRON)), ingot, 200, true);
+        buffer.enqueue(b, "iron", f.recipe, List.of(named("B2")), ingot, 200, true);
+        buffer.enqueue(f.binding, "iron", f.recipe, List.of(new ItemStack(Items.RAW_IRON)), ingot, 200, true);
+
+        // Ramp starts at 1: the first A entry goes, B is blocked, later A entries wait for the next round.
+        buffer.tick(level, f.linker);
+        helper.assertTrue(f.furnace.getItem(0).getCount() == 1, "first round dispatched " + f.furnace.getItem(0));
+        helper.assertTrue(queueLabels(buffer).equals(List.of("B1", "A", "B2", "A")),
+                "queue order after first round: " + queueLabels(buffer));
+        // Ramp doubles to 2: both remaining A entries go in one round, removed from the middle and the end.
+        buffer.tick(level, f.linker);
+        helper.assertTrue(f.furnace.getItem(0).getCount() == 3, "second round dispatched " + f.furnace.getItem(0));
+        helper.assertTrue(queueLabels(buffer).equals(List.of("B1", "B2")),
+                "queue order after second round: " + queueLabels(buffer));
+        helper.assertTrue(buffer.load(f.binding.bindingId()) == 3 && buffer.load(b.bindingId()) == 2,
+                "work counters drifted: " + buffer.load(f.binding.bindingId()) + "/" + buffer.load(b.bindingId()));
+
+        // Blocking mode: a machine with an in-flight craft is busy and takes nothing more.
+        f.furnace.setItem(0, ItemStack.EMPTY);
+        var serial = new IncomingBuffer();
+        serial.enqueue(f.binding, "iron", f.recipe, List.of(new ItemStack(Items.RAW_IRON)), ingot, 200, true);
+        serial.enqueue(f.binding, "iron", f.recipe, List.of(new ItemStack(Items.RAW_IRON)), ingot, 200, true);
+        serial.enqueue(b, "iron", f.recipe, List.of(named("B1")), ingot, 200, true);
+        f.linker.setOperationOptions(new LinkerOperationOptions(true, true, false));
+        serial.tick(level, f.linker);
+        helper.assertTrue(f.furnace.getItem(0).getCount() == 1 && queueLabels(serial).equals(List.of("A", "B1")),
+                "blocking first round: " + f.furnace.getItem(0) + " " + queueLabels(serial));
+        // Input consumed but output waiting: the craft stays in flight and the input is not blocked,
+        // so only the busy check keeps the second A entry back.
+        f.furnace.setItem(0, ItemStack.EMPTY);
+        f.furnace.setItem(2, new ItemStack(Items.IRON_INGOT));
+        serial.tick(level, f.linker);
+        helper.assertTrue(f.furnace.getItem(0).isEmpty() && queueLabels(serial).equals(List.of("A", "B1")),
+                "busy machine took another craft: " + f.furnace.getItem(0) + " " + queueLabels(serial));
+        f.linker.setOperationOptions(LinkerOperationOptions.DEFAULT);
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 80)
+    public static void isBusyMatchesRouteScan(GameTestHelper helper) {
+        var f = setup(helper);
+        var b = bindSecondFurnace(helper, f, new BlockPos(3, 1, 3));
+        helper.runAfterDelay(10, () -> {
+            var buffer = new IncomingBuffer();
+            var provider = new io.github.langqi99.aeallpattern.ae.VirtualCraftingProvider(f.linker, buffer);
+            helper.assertTrue(provider.isBusy(), "provider without routes reported free");
+            provider.refresh();
+            var patterns = provider.getAvailablePatterns();
+            helper.assertFalse(patterns.isEmpty(), "no patterns published");
+            String keyA = routeKey(patterns, f.binding.bindingId());
+            String keyB = routeKey(patterns, b.bindingId());
+            ItemStack ingot = new ItemStack(Items.IRON_INGOT);
+            java.util.function.Supplier<Boolean> check = () -> {
+                boolean parallel = f.linker.getOperationOptions().allowsParallelQueue();
+                // The pre-cache expression, evaluated over every published route.
+                boolean expected = patterns.stream().allMatch(pattern -> {
+                    var key = ((io.github.langqi99.aeallpattern.ae.VirtualPatternDetails) pattern).key();
+                    return !buffer.canAccept(key.bindingId(), key.recipe().stableKey(), parallel);
+                });
+                boolean actual = provider.isBusy();
+                helper.assertTrue(actual == expected && provider.isBusy() == expected,
+                        "isBusy " + actual + " but route scan says " + expected + " (parallel=" + parallel + ")");
+                return actual;
+            };
+            var parallelOptions = new LinkerOperationOptions(false, true, false);
+            var blockingOptions = new LinkerOperationOptions(true, true, false);
+            f.linker.setOperationOptions(parallelOptions);
+            helper.assertFalse(check.get(), "empty buffer busy");
+            f.linker.setOperationOptions(blockingOptions);
+            helper.assertFalse(check.get(), "empty buffer busy in blocking mode");
+
+            // One same-recipe craft per machine: free in parallel mode, busy in blocking mode.
+            buffer.enqueue(f.binding, keyA, f.recipe, List.of(new ItemStack(Items.RAW_IRON)), ingot, 200, true);
+            check.get();
+            buffer.enqueue(b, keyB, f.recipe, List.of(new ItemStack(Items.RAW_IRON)), ingot, 200, true);
+            helper.assertTrue(check.get(), "both machines working but not busy in blocking mode");
+            f.linker.setOperationOptions(parallelOptions);
+            helper.assertFalse(check.get(), "parallel option change not seen by isBusy");
+
+            // Fill A to the cap; put a foreign recipe on B: every route refuses.
+            for (int i = 1; i < 64; i++) {
+                buffer.enqueue(f.binding, keyA, f.recipe, List.of(new ItemStack(Items.RAW_IRON)), ingot, 200, true);
+            }
+            helper.assertFalse(check.get(), "B still takes its recipe");
+            buffer.removeBinding(b.bindingId());
+            helper.assertFalse(check.get(), "B free again");
+            buffer.enqueue(b, "foreign_recipe", f.recipe, List.of(new ItemStack(Items.RAW_IRON)), ingot, 200, true);
+            helper.assertTrue(check.get(), "full and mixed machines reported free");
+
+            buffer.removeBinding(b.bindingId());
+            helper.assertFalse(check.get(), "removed work still counted");
+            buffer.tick(helper.getLevel(), f.linker);
+            check.get();
+            buffer.clear();
+            helper.assertFalse(check.get(), "cleared buffer busy");
+            var saved = new net.minecraft.nbt.CompoundTag();
+            buffer.enqueue(f.binding, keyA, f.recipe, List.of(new ItemStack(Items.RAW_IRON)), ingot, 200, true);
+            buffer.enqueue(b, "foreign_recipe", f.recipe, List.of(new ItemStack(Items.RAW_IRON)), ingot, 200, true);
+            buffer.save(saved);
+            buffer.clear();
+            check.get();
+            buffer.load(saved);
+            f.linker.setOperationOptions(blockingOptions);
+            helper.assertTrue(check.get(), "reloaded work not seen by isBusy");
+            f.linker.setOperationOptions(LinkerOperationOptions.DEFAULT);
+            helper.succeed();
+        });
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 80)
+    public static void isBusyFollowsRouteSetChanges(GameTestHelper helper) {
+        var f = setup(helper);
+        helper.runAfterDelay(10, () -> {
+            f.linker.setOperationOptions(new LinkerOperationOptions(false, true, false));
+            var buffer = new IncomingBuffer();
+            var provider = new io.github.langqi99.aeallpattern.ae.VirtualCraftingProvider(f.linker, buffer);
+            provider.refresh();
+            String keyA = routeKey(provider.getAvailablePatterns(), f.binding.bindingId());
+            ItemStack ingot = new ItemStack(Items.IRON_INGOT);
+            for (int i = 0; i < 64; i++) {
+                buffer.enqueue(f.binding, keyA, f.recipe, List.of(new ItemStack(Items.RAW_IRON)), ingot, 200, true);
+            }
+            java.util.function.BooleanSupplier routeScan = () -> provider.getAvailablePatterns().stream().allMatch(pattern -> {
+                var key = ((io.github.langqi99.aeallpattern.ae.VirtualPatternDetails) pattern).key();
+                return !buffer.canAccept(key.bindingId(), key.recipe().stableKey(), true);
+            });
+            // Only machine full: busy, and the answer is cached.
+            helper.assertTrue(provider.isBusy() && provider.isBusy() && routeScan.getAsBoolean(), "full machine not busy");
+            // Bind a free machine: same buffer, new route set, the cached answer must flip.
+            var second = bindSecondFurnace(helper, f, new BlockPos(3, 1, 3));
+            provider.refresh();
+            helper.assertFalse(routeScan.getAsBoolean(), "second machine published no route");
+            helper.assertFalse(provider.isBusy(), "new free machine hidden by cached busy answer");
+            helper.assertFalse(provider.isBusy(), "cached answer after rebind");
+            // Unbind it again: busy again without any buffer change.
+            BindingSavedData.get(helper.getLevel().getServer()).remove(second.bindingId());
+            provider.refresh();
+            helper.assertTrue(routeScan.getAsBoolean() && provider.isBusy(), "unbound machine still counted as free");
+            f.linker.setOperationOptions(LinkerOperationOptions.DEFAULT);
+            helper.succeed();
+        });
+    }
+
+    private static String routeKey(List<appeng.api.crafting.IPatternDetails> patterns, UUID bindingId) {
+        return patterns.stream()
+                .map(pattern -> ((io.github.langqi99.aeallpattern.ae.VirtualPatternDetails) pattern).key())
+                .filter(key -> key.bindingId().equals(bindingId))
+                .map(key -> key.recipe().stableKey())
+                .findFirst().orElseThrow();
+    }
 }

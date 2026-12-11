@@ -95,7 +95,7 @@ The routing engine is bundled inside this mod. Thunderbolt and AE2 Lightning Tec
 
 | Component | Support |
 | --- | --- |
-| AE All Pattern | 0.2.9-beta.1 |
+| AE All Pattern | 0.2.10-beta.1 |
 | Minecraft | 1.20.1 |
 | Mod loader | Forge 47.1.25+ (build: 47.4.20) |
 | Java | 17 |

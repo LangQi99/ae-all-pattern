@@ -3,6 +3,7 @@ package io.github.langqi99.aeallpattern.binding;
 import io.github.langqi99.aeallpattern.AeAllPattern;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -23,6 +24,8 @@ public final class BindingSavedData extends SavedData {
     private static final String UNMIGRATED_TAG = "UnmigratedBindings";
 
     private final Map<UUID, BindingRecord> bindings = new LinkedHashMap<>();
+    /** Immutable per-anchor snapshots in {@link #bindings} order; replaced, never mutated. */
+    private final Map<GlobalPos, List<BindingRecord>> anchorIndex = new HashMap<>();
     private final List<CompoundTag> unmigrated = new ArrayList<>();
 
     public static BindingSavedData get(MinecraftServer server) {
@@ -36,9 +39,19 @@ public final class BindingSavedData extends SavedData {
 
     /** Bindings anchored at the given global position, in insertion order. */
     public List<BindingRecord> byAnchor(GlobalPos anchor) {
-        return bindings.values().stream()
+        return anchorIndex.getOrDefault(anchor, List.of());
+    }
+
+    /** Rebuilds the index entry of one anchor from {@link #bindings} (rare, mutation-time only). */
+    private void reindex(GlobalPos anchor) {
+        List<BindingRecord> matching = bindings.values().stream()
                 .filter(record -> record.anchor().equals(anchor))
                 .toList();
+        if (matching.isEmpty()) {
+            anchorIndex.remove(anchor);
+        } else {
+            anchorIndex.put(anchor, matching);
+        }
     }
 
     public Optional<BindingRecord> find(UUID bindingId) {
@@ -50,12 +63,18 @@ public final class BindingSavedData extends SavedData {
     }
 
     public void put(BindingRecord record) {
-        bindings.put(record.bindingId(), record);
+        BindingRecord previous = bindings.put(record.bindingId(), record);
+        reindex(record.anchor());
+        if (previous != null && !previous.anchor().equals(record.anchor())) {
+            reindex(previous.anchor());
+        }
         setDirty();
     }
 
     public boolean remove(UUID bindingId) {
-        if (bindings.remove(bindingId) != null) {
+        BindingRecord removed = bindings.remove(bindingId);
+        if (removed != null) {
+            reindex(removed.anchor());
             setDirty();
             return true;
         }
@@ -67,6 +86,7 @@ public final class BindingSavedData extends SavedData {
         bindings.values().removeIf(record -> record.anchor().equals(anchor));
         int removed = before - bindings.size();
         if (removed > 0) {
+            anchorIndex.remove(anchor);
             setDirty();
         }
         return removed;
@@ -87,7 +107,16 @@ public final class BindingSavedData extends SavedData {
         return tag;
     }
 
-    private static BindingSavedData load(CompoundTag tag) {
+    private void rebuildIndex() {
+        anchorIndex.clear();
+        Map<GlobalPos, List<BindingRecord>> grouped = new HashMap<>();
+        for (BindingRecord record : bindings.values()) {
+            grouped.computeIfAbsent(record.anchor(), key -> new ArrayList<>()).add(record);
+        }
+        grouped.forEach((anchor, list) -> anchorIndex.put(anchor, List.copyOf(list)));
+    }
+
+    static BindingSavedData load(CompoundTag tag) {
         BindingSavedData data = new BindingSavedData();
         ListTag bindings = tag.getList(BINDINGS_TAG, Tag.TAG_COMPOUND);
         for (Tag raw : bindings) {
@@ -104,6 +133,7 @@ public final class BindingSavedData extends SavedData {
         for (Tag raw : unmigrated) {
             data.unmigrated.add(((CompoundTag) raw).copy());
         }
+        data.rebuildIndex();
         return data;
     }
 }

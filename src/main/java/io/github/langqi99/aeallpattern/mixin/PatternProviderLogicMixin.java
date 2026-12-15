@@ -78,8 +78,11 @@ public abstract class PatternProviderLogicMixin {
                 }
                 if (expanded.isEmpty()) {
                     var decoded = PatternDetailsHelper.decodePattern(stack, level);
-                    // A fully deselected aggregate decodes to a placeholder marker: it keeps the
-                    // slot valid but must never reach the network as a real pattern.
+                    // A fully deselected aggregate decodes to a placeholder marker, and so does one
+                    // whose rule-filtered children are still pending: it keeps the slot valid but
+                    // must never reach the network. A pending one needs no extra work here: the
+                    // expandScheduled call above already registered the refresh that republishes
+                    // the filtered children once the expansion completes.
                     if (decoded instanceof AggregatePatternMarkerDetails marker && marker.isPlaceholder()) {
                         continue;
                     }

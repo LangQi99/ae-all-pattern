@@ -6,6 +6,7 @@ import io.github.langqi99.aeallpattern.machine.MachineAdapter;
 import io.github.langqi99.aeallpattern.machine.ItemHandlerTransfer;
 import io.github.langqi99.aeallpattern.recipe.RecipeCatalog;
 import io.github.langqi99.aeallpattern.recipe.RecipeFingerprint;
+import io.github.langqi99.aeallpattern.machine.RecipeSnapshots;
 import io.github.langqi99.aeallpattern.recipe.RecipeSnapshot;
 
 import java.util.*;
@@ -91,7 +92,7 @@ public final class VanillaFurnaceAdapter implements MachineAdapter {
             }
         }
 
-        snapshots.sort(Comparator.comparing(snapshot -> snapshot.fingerprint().stableKey()));
+        RecipeSnapshots.sortByStableKey(snapshots);
         return new RecipeCatalog(generation, snapshots, filtered);
     }
 

@@ -5,8 +5,11 @@ import appeng.api.stacks.AEFluidKey;
 import appeng.api.stacks.AEKey;
 import appeng.api.stacks.GenericStack;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.function.Function;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
 
@@ -51,13 +54,16 @@ public final class AggregatePatternSearch {
         if (searchText == null || searchText.isBlank()) {
             return recipes.subList(0, Math.min(safeLimit, recipes.size()));
         }
+        SearchQuery query = SearchQuery.parse(searchText);
+        Map<AEKey, String> names = new HashMap<>();
+        Function<AEKey, String> lowerCaseName = key -> names.computeIfAbsent(key, AggregatePatternSearch::lowerCaseName);
         List<AggregateRecipe> matched = new ArrayList<>(Math.min(safeLimit, recipes.size()));
         for (AggregateRecipe recipe : recipes) {
             if (matched.size() >= safeLimit) {
                 break;
             }
-            if ((mode != AggregateSearchMode.OUTPUTS && matchesRecipe(recipe, searchText, false))
-                    || (mode != AggregateSearchMode.INPUTS && matchesRecipe(recipe, searchText, true))) {
+            if ((mode != AggregateSearchMode.OUTPUTS && matchesRecipe(recipe, query, false, lowerCaseName))
+                    || (mode != AggregateSearchMode.INPUTS && matchesRecipe(recipe, query, true, lowerCaseName))) {
                 matched.add(recipe);
             }
         }
@@ -66,12 +72,18 @@ public final class AggregatePatternSearch {
 
     /** True when any input (or output, per mode) stack of the recipe matches the query. */
     public static boolean matchesRecipe(AggregateRecipe recipe, String searchText, boolean searchOutputs) {
+        return matchesRecipe(recipe, SearchQuery.parse(searchText), searchOutputs,
+                AggregatePatternSearch::lowerCaseName);
+    }
+
+    private static boolean matchesRecipe(AggregateRecipe recipe, SearchQuery query, boolean searchOutputs,
+            Function<AEKey, String> lowerCaseName) {
         List<GenericStack> stacks = searchOutputs ? recipe.outputs() : recipe.inputs();
         if (stacks.isEmpty()) {
             return false;
         }
         for (GenericStack stack : stacks) {
-            if (stack != null && stack.what() != null && matchesStack(stack.what(), searchText)) {
+            if (stack != null && stack.what() != null && query.matches(stack.what(), lowerCaseName)) {
                 return true;
             }
         }
@@ -79,28 +91,56 @@ public final class AggregatePatternSearch {
     }
 
     public static boolean matchesStack(AEKey key, String query) {
-        String[] tokens = query.toLowerCase(Locale.ROOT).split("\\s+");
-        for (String token : tokens) {
-            if (token.isEmpty()) {
-                continue;
+        return SearchQuery.parse(query).matches(key, AggregatePatternSearch::lowerCaseName);
+    }
+
+    private static String lowerCaseName(AEKey key) {
+        return key.getDisplayName().getString().toLowerCase(Locale.ROOT);
+    }
+
+    private enum TokenKind { MOD, TAG, ID, NAME }
+
+    private record Token(boolean negate, TokenKind kind, String term) {
+    }
+
+    /** A search string parsed once into its AND-ed, optionally negated tokens. */
+    public record SearchQuery(List<Token> tokens) {
+        public static SearchQuery parse(String raw) {
+            List<Token> tokens = new ArrayList<>();
+            for (String token : raw.toLowerCase(Locale.ROOT).split("\\s+")) {
+                if (token.isEmpty()) {
+                    continue;
+                }
+                boolean negate = token.charAt(0) == '!';
+                String term = negate ? token.substring(1) : token;
+                if (term.startsWith("@")) {
+                    tokens.add(new Token(negate, TokenKind.MOD, term.substring(1)));
+                } else if (term.startsWith("$")) {
+                    tokens.add(new Token(negate, TokenKind.TAG, term.substring(1)));
+                } else if (term.startsWith("=") || term.startsWith("#")) {
+                    tokens.add(new Token(negate, TokenKind.ID, term.substring(1)));
+                } else {
+                    tokens.add(new Token(negate, TokenKind.NAME, term));
+                }
             }
-            boolean negate = token.charAt(0) == '!';
-            String term = negate ? token.substring(1) : token;
-            boolean matched;
-            if (term.startsWith("@")) {
-                matched = modMatches(key, term.substring(1));
-            } else if (term.startsWith("$")) {
-                matched = tagMatches(key, term.substring(1));
-            } else if (term.startsWith("=") || term.startsWith("#")) {
-                matched = registryId(key).toString().contains(term.substring(1));
-            } else {
-                matched = key.getDisplayName().getString().toLowerCase(Locale.ROOT).contains(term);
-            }
-            if (negate == matched) {
-                return false;
-            }
+            return new SearchQuery(List.copyOf(tokens));
         }
-        return true;
+
+        /** @param lowerCaseName lower-cased display name of a key, ideally cached per request */
+        public boolean matches(AEKey key, Function<AEKey, String> lowerCaseName) {
+            for (Token token : tokens) {
+                boolean matched = switch (token.kind()) {
+                    case MOD -> modMatches(key, token.term());
+                    case TAG -> tagMatches(key, token.term());
+                    case ID -> registryId(key).toString().contains(token.term());
+                    case NAME -> lowerCaseName.apply(key).contains(token.term());
+                };
+                if (token.negate() == matched) {
+                    return false;
+                }
+            }
+            return true;
+        }
     }
 
     private static boolean modMatches(AEKey key, String term) {

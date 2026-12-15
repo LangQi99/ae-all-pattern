@@ -24,6 +24,7 @@ public final class AggregatePatternMarkerDetails
     private final AEItemKey definition;
     private final IPatternDetails delegate;
     private final boolean placeholder;
+    private final boolean pending;
 
     public AggregatePatternMarkerDetails(AEItemKey definition, IPatternDetails delegate) {
         this(definition, delegate, false);
@@ -31,18 +32,38 @@ public final class AggregatePatternMarkerDetails
 
     public AggregatePatternMarkerDetails(
             AEItemKey definition, IPatternDetails delegate, boolean placeholder) {
+        this(definition, delegate, placeholder, false);
+    }
+
+    private AggregatePatternMarkerDetails(
+            AEItemKey definition, IPatternDetails delegate, boolean placeholder, boolean pending) {
         this.definition = definition;
         this.delegate = delegate;
-        this.placeholder = placeholder;
+        this.placeholder = placeholder || pending;
+        this.pending = pending;
     }
 
     /**
-     * True when the aggregate currently has no publishable children (e.g. everything was
-     * deselected). The marker keeps the item valid inside pattern slots, but providers must
-     * never publish the underlying stand-in pattern to the network.
+     * Marker for an aggregate whose first publishable child is not known yet: a recipe set rule
+     * is active and the full expansion is still running on the scheduled path. Like the
+     * deselected placeholder it keeps the item slot-valid and must never be published.
+     */
+    static AggregatePatternMarkerDetails pending(AEItemKey definition, IPatternDetails standIn) {
+        return new AggregatePatternMarkerDetails(definition, standIn, true, true);
+    }
+
+    /**
+     * True when the marker carries no publishable child: the aggregate has none (e.g. everything
+     * was deselected) or it is {@link #isPending() pending}. The marker keeps the item valid
+     * inside pattern slots, but providers must never publish the underlying stand-in pattern.
      */
     public boolean isPlaceholder() {
         return placeholder;
+    }
+
+    /** True while the aggregate's filtered children are still being expanded. */
+    public boolean isPending() {
+        return pending;
     }
 
     /** The child pattern this marker stands in for. */

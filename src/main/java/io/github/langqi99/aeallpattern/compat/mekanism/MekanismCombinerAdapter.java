@@ -4,6 +4,7 @@ import appeng.api.stacks.AEItemKey;
 import io.github.langqi99.aeallpattern.binding.BindingRecord;
 import io.github.langqi99.aeallpattern.recipe.RecipeCatalog;
 import io.github.langqi99.aeallpattern.recipe.RecipeFingerprint;
+import io.github.langqi99.aeallpattern.machine.RecipeSnapshots;
 import io.github.langqi99.aeallpattern.recipe.RecipeSnapshot;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -84,7 +85,7 @@ final class MekanismCombinerAdapter extends MekanismItemToItemAdapter {
                 snapshots.add(new RecipeSnapshot(recipe.getId(), List.of(main, extra), output, fingerprint, 200));
             }
         }
-        snapshots.sort(Comparator.comparing(snapshot -> snapshot.fingerprint().stableKey()));
+        RecipeSnapshots.sortByStableKey(snapshots);
         return new RecipeCatalog(generation, snapshots, filtered);
     }
 

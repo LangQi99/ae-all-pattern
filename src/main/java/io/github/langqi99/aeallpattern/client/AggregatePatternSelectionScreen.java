@@ -19,6 +19,7 @@ import java.util.Map;
 import java.util.UUID;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
@@ -36,7 +37,7 @@ public final class AggregatePatternSelectionScreen extends AbstractContainerScre
     private static final int DEFAULT_COLUMNS = 11;
     private static final int MIN_COLUMNS = 8;
     private static final int MAX_COLUMNS = 12;
-    private static final int MIN_VISIBLE_ROWS = 4;
+    private static final int MIN_VISIBLE_ROWS = 5;
     private static final int MAX_VISIBLE_ROWS = 6;
     private static final float SCREEN_WIDTH_RATIO = 0.55F;
     private static final float SCREEN_HEIGHT_RATIO = 0.80F;
@@ -53,7 +54,7 @@ public final class AggregatePatternSelectionScreen extends AbstractContainerScre
     private static final int SCROLLBAR_WIDTH = 6;
     private static final int SCROLLBAR_GAP = 2;
     private static final int RIGHT_PADDING = 12;
-    private static final int BOTTOM_AREA = 32;
+    private static final int BOTTOM_AREA = 44;
     private static final float ICON_SCALE = 0.75F;
     private static final int INPUT_ICON_XY = 2;
     private static final int OUTPUT_ICON_XY = 12;
@@ -84,6 +85,7 @@ public final class AggregatePatternSelectionScreen extends AbstractContainerScre
     private EditBox searchBox;
     private int searchFieldWidth;
     private final List<AggregateConfigOptionButton> optionButtons = new ArrayList<>();
+    private final List<AbstractWidget> settingsWidgets = new ArrayList<>();
     private final List<AggregateSearchModeButton> searchModeButtons = new ArrayList<>();
     private AggregateSearchMode searchMode = AggregateSearchMode.OUTPUTS;
     private boolean settingsPage = true;
@@ -118,6 +120,7 @@ public final class AggregatePatternSelectionScreen extends AbstractContainerScre
         updateAdaptiveDimensions();
         super.init();
         optionButtons.clear();
+        settingsWidgets.clear();
         searchModeButtons.clear();
         // A resize can change the column count; keep the first visible recipe near the top.
         scrollRow = SelectionGridScroll.rowForEntry(firstVisibleEntry, columns);
@@ -292,6 +295,28 @@ public final class AggregatePatternSelectionScreen extends AbstractContainerScre
                 "gui.aeallpattern.aggregate_config.ignore_input_nbt.tooltip",
                 () -> menu.getOptions().ignoreInputComponents(),
                 AggregatePatternConfigMenu.TOGGLE_IGNORE_INPUT_COMPONENTS);
+        addReversibleButton(12, 161, optionWidth);
+        addOption(rightX, 161, optionWidth,
+                "gui.aeallpattern.aggregate_config.merge_duplicate_recipes",
+                "gui.aeallpattern.aggregate_config.merge_duplicate_recipes.tooltip",
+                () -> menu.getOptions().recipeFilters().mergeDuplicates(),
+                AggregatePatternConfigMenu.TOGGLE_MERGE_DUPLICATE_RECIPES);
+        addOption(12, 179, optionWidth,
+                "gui.aeallpattern.aggregate_config.skip_hidden_recipes",
+                "gui.aeallpattern.aggregate_config.skip_hidden_recipes.tooltip",
+                () -> menu.getOptions().recipeFilters().skipHidden(),
+                AggregatePatternConfigMenu.TOGGLE_SKIP_HIDDEN_RECIPES);
+    }
+
+    private void addReversibleButton(int x, int y, int width) {
+        settingsWidgets.add(addRenderableWidget(new AggregateConfigStepButton(
+                leftPos + x, topPos + y, width,
+                () -> Component.translatable("gui.aeallpattern.aggregate_config.reversible_recipes")
+                        .append(": ").append(Component.translatable(AggregatePatternConfigScreen.reversibleKey(
+                                menu.getOptions().recipeFilters().reversible()))),
+                Component.translatable("gui.aeallpattern.aggregate_config.reversible_recipes.tooltip"),
+                () -> toggleOption(AggregatePatternConfigMenu.CYCLE_REVERSIBLE_RECIPES),
+                () -> toggleOption(AggregatePatternConfigMenu.CYCLE_REVERSIBLE_RECIPES))));
     }
 
     /** Uses a bounded share of the screen instead of growing to nearly full-screen. */
@@ -360,6 +385,7 @@ public final class AggregatePatternSelectionScreen extends AbstractContainerScre
             nextPageButton.visible = !settingsPage && resultPageCount > 1;
         }
         optionButtons.forEach(button -> button.visible = settingsPage);
+        settingsWidgets.forEach(widget -> widget.visible = settingsPage);
         searchModeButtons.forEach(button -> button.visible = !settingsPage);
     }
 
@@ -640,9 +666,14 @@ public final class AggregatePatternSelectionScreen extends AbstractContainerScre
             graphics.fill(cellX, cellY, cellX + SLOT_SIZE, cellY + SLOT_SIZE, fill);
             graphics.renderOutline(cellX, cellY, SLOT_SIZE, SLOT_SIZE, outline);
 
-            float alpha = enabled ? 1.0F : 0.45F;
+            boolean excluded = entry.excludedBy() != null;
+            float alpha = excluded ? 0.25F : (enabled ? 1.0F : 0.45F);
             renderHalfIcon(graphics, primaryInput(entry), cellX + INPUT_ICON_XY, cellY + INPUT_ICON_XY, alpha);
             renderHalfIcon(graphics, primaryOutput(entry), cellX + OUTPUT_ICON_XY, cellY + OUTPUT_ICON_XY, alpha);
+            if (excluded) {
+                // Rule-excluded patterns are never published: wash the tile out.
+                graphics.fill(cellX, cellY, cellX + SLOT_SIZE, cellY + SLOT_SIZE, 0x88ADB1C2);
+            }
 
             // Diagonal separator: top-left half shows the input, bottom-right half the output.
             for (int step = 0; step < SLOT_SIZE; step++) {
@@ -788,6 +819,11 @@ public final class AggregatePatternSelectionScreen extends AbstractContainerScre
                         ? "gui.aeallpattern.aggregate_selection.selected"
                         : "gui.aeallpattern.aggregate_selection.unselected")
                 .withStyle(menu.isEnabled(entryIndex) ? ChatFormatting.AQUA : ChatFormatting.DARK_GRAY));
+        if (entry.excludedBy() != null) {
+            lines.add(Component.translatable("gui.aeallpattern.selection.excluded_by."
+                            + entry.excludedBy().name().toLowerCase(java.util.Locale.ROOT))
+                    .withStyle(ChatFormatting.GOLD));
+        }
         graphics.renderComponentTooltip(font, lines, mouseX, mouseY);
     }
 
@@ -839,6 +875,14 @@ public final class AggregatePatternSelectionScreen extends AbstractContainerScre
         graphics.drawString(font, title, titleLabelX, titleLabelY, 0xFF3A3A50, false);
 
         if (settingsPage) {
+            if (AggregatePatternConfigScreen.anyFilterRuleOn(menu.getOptions())) {
+                int lineY = 199;
+                for (var line : font.split(AggregatePatternConfigScreen.filterStatus(menu.filterCounters()),
+                        imageWidth - 24).stream().limit(2).toList()) {
+                    graphics.drawString(font, line, 12, lineY, 0xFF3A3A50, false);
+                    lineY += 9;
+                }
+            }
             graphics.drawString(
                     font,
                     Component.translatable("gui.aeallpattern.aggregate_config.hint"),

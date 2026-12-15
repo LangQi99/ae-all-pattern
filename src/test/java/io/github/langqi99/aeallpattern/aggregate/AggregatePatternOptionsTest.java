@@ -3,6 +3,8 @@ package io.github.langqi99.aeallpattern.aggregate;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import io.github.langqi99.aeallpattern.aggregate.filter.RecipeFilterOptions;
+import io.github.langqi99.aeallpattern.aggregate.filter.ReversibleMode;
 import org.junit.jupiter.api.Test;
 
 class AggregatePatternOptionsTest {
@@ -74,5 +76,46 @@ class AggregatePatternOptionsTest {
         assertFalse(decoded.removeOutputChemicals());
         assertTrue(decoded.swapFirstAndLastInputs());
         assertFalse(decoded.skipDurabilityConsumingRecipes());
+    }
+
+    @Test
+    void defaultsHaveNoRecipeFilters() {
+        org.junit.jupiter.api.Assertions.assertEquals(RecipeFilterOptions.NONE,
+                AggregatePatternOptions.DEFAULT.recipeFilters());
+        org.junit.jupiter.api.Assertions.assertEquals(RecipeFilterOptions.NONE,
+                new AggregatePatternOptions(true, false).recipeFilters());
+    }
+
+    @Test
+    void flagsRoundTripRecipeFilters() {
+        var o = AggregatePatternOptions.DEFAULT.withRecipeFilters(
+                new RecipeFilterOptions(ReversibleMode.DROP_BOTH, true, true));
+        org.junit.jupiter.api.Assertions.assertEquals(o, AggregatePatternOptions.fromFlags(o.flags()));
+        assertTrue(o.flags() >= 1 << 14);
+        org.junit.jupiter.api.Assertions.assertEquals(ReversibleMode.OFF,
+                AggregatePatternOptions.fromFlags(3 << 14).recipeFilters().reversible());
+        org.junit.jupiter.api.Assertions.assertEquals(18, AggregatePatternOptions.FLAG_BITS);
+    }
+
+    @Test
+    void oldNbtWithoutRecipeFiltersDecodesToNone() {
+        var json = new com.google.gson.JsonObject();
+        json.addProperty("split_same_items", true);
+        var old = AggregatePatternOptions.CODEC.parse(com.mojang.serialization.JsonOps.INSTANCE, json)
+                .result().orElseThrow();
+        org.junit.jupiter.api.Assertions.assertEquals(RecipeFilterOptions.NONE, old.recipeFilters());
+        assertTrue(old.splitSameItems());
+    }
+
+    @Test
+    void codecRoundTripKeepsRecipeFilters() {
+        var o = AggregatePatternOptions.DEFAULT.withRecipeFilters(
+                new RecipeFilterOptions(ReversibleMode.KEEP_COMPRESSING, true, false));
+        var json = AggregatePatternOptions.CODEC.encodeStart(com.mojang.serialization.JsonOps.INSTANCE, o)
+                .result().orElseThrow();
+        assertTrue(json.toString().contains("keep_compressing"));
+        var decoded = AggregatePatternOptions.CODEC.parse(com.mojang.serialization.JsonOps.INSTANCE, json)
+                .result().orElseThrow();
+        org.junit.jupiter.api.Assertions.assertEquals(o, decoded);
     }
 }

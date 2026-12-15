@@ -8,6 +8,11 @@ import appeng.api.stacks.AEKey;
 import appeng.api.stacks.GenericStack;
 import appeng.blockentity.crafting.IMolecularAssemblerSupportedPattern;
 import io.github.langqi99.aeallpattern.AeAllPattern;
+import io.github.langqi99.aeallpattern.aggregate.filter.PatternShapes;
+import io.github.langqi99.aeallpattern.aggregate.filter.RecipeSetFilter;
+import io.github.langqi99.aeallpattern.aggregate.filter.RecipeSetFilterResult;
+import io.github.langqi99.aeallpattern.aggregate.filter.RecipeSetFilterSettings;
+import io.github.langqi99.aeallpattern.aggregate.filter.RecipeShape;
 import io.github.langqi99.aeallpattern.config.AeAllPatternCommonConfig;
 import io.github.langqi99.aeallpattern.recipe.RecipeIndexService;
 import io.github.langqi99.aeallpattern.registry.ModDataComponents;
@@ -55,7 +60,7 @@ public final class AggregatePatternExpander {
      * created): an evicted aggregate would re-expand everything on the next terminal open, so
      * bases with many aggregates (e.g. Crazy Pattern Providers) need it large.
      */
-    private static final Map<MinecraftServer, LinkedHashMap<CacheKey, List<IPatternDetails>>> EXPANSION_CACHE =
+    private static final Map<MinecraftServer, LinkedHashMap<CacheKey, Expansion>> EXPANSION_CACHE =
             new WeakHashMap<>();
 
     /**
@@ -72,8 +77,10 @@ public final class AggregatePatternExpander {
 
     /**
      * Cold expansions run across server ticks with a small budget per tick so a multi-thousand
-     * recipe aggregate never freezes the server thread. Only the provider-facing path uses this;
-     * tests and decoders keep the synchronous {@link #expand}.
+     * recipe aggregate never freezes the server thread. Provider hosts use this path, and so do
+     * decoders while a recipe set rule is active ({@link #firstChildOrPending} answers pending on
+     * a cold cache); with rules off decoders expand only the first child synchronously, and tests
+     * (synchronous mode) keep the full synchronous {@link #expand}.
      */
     private static final long SCHEDULED_BUDGET_NANOS = 2_000_000L;
     private static final int SCHEDULED_MAX_STEPS_PER_TICK = 256;
@@ -85,6 +92,10 @@ public final class AggregatePatternExpander {
     private record CacheKey(
             UUID libraryId, long recipeGeneration, String contentHash, int recipeCount,
             int optionsFlags, int selectionHash) {
+    }
+
+    /** Published children of one aggregate plus the recipe set filter analysis that shaped them. */
+    private record Expansion(List<IPatternDetails> children, RecipeSetFilterResult filter) {
     }
 
     /** Key for the per-child cache: the caller's virtual id prefix plus the recipe identity. */
@@ -99,7 +110,7 @@ public final class AggregatePatternExpander {
             AggregatePatternOptions options,
             AggregatePatternSelection selection,
             CacheKey key,
-            Map<CacheKey, List<IPatternDetails>> cache) {
+            Map<CacheKey, Expansion> cache) {
     }
 
     private static final class PendingExpansion {
@@ -110,6 +121,8 @@ public final class AggregatePatternExpander {
         final AggregatePatternSelection selection;
         final List<AggregateRecipe> recipes;
         final List<IPatternDetails> partial = new ArrayList<>();
+        /** Source recipe of each {@link #partial} child, for the recipe set filters on completion. */
+        final List<AggregateRecipe> partialSources = new ArrayList<>();
         final List<Runnable> completionCallbacks = new ArrayList<>();
         int cursor;
 
@@ -189,16 +202,16 @@ public final class AggregatePatternExpander {
                 AggregatePatternLibrary.get(server).find(ref.libraryId())
                         .map(AggregatePatternLibrary.Entry::contentHash).orElse("missing"),
                 recipes.size(), options.flags(), selectionHash);
-        Map<CacheKey, List<IPatternDetails>> cache = expansionCache(server);
+        Map<CacheKey, Expansion> cache = expansionCache(server);
         return new ExpansionContext(ref, serverLevel, recipes, options, selection, key, cache);
     }
 
-    private static Map<CacheKey, List<IPatternDetails>> expansionCache(MinecraftServer server) {
+    private static Map<CacheKey, Expansion> expansionCache(MinecraftServer server) {
         return EXPANSION_CACHE.computeIfAbsent(server, ignored -> {
             int maxEntries = AeAllPatternCommonConfig.aggregateExpansionCacheEntries();
             return new LinkedHashMap<>(16, 0.75F, true) {
                 @Override
-                protected boolean removeEldestEntry(Map.Entry<CacheKey, List<IPatternDetails>> eldest) {
+                protected boolean removeEldestEntry(Map.Entry<CacheKey, Expansion> eldest) {
                     return size() > maxEntries;
                 }
             };
@@ -230,25 +243,96 @@ public final class AggregatePatternExpander {
     }
 
     /**
+     * First publishable child of an aggregate, or {@code pending} when it cannot be known
+     * without a full expansion that is now running on the scheduled path.
+     */
+    public record FirstChild(IPatternDetails child, boolean pending) {
+        static final FirstChild NONE = new FirstChild(null, false);
+    }
+
+    /**
      * Expands only the first publishable child (cached if possible). Decoders use this instead
      * of the full expansion so slot-validity checks never pay the cost of expanding every child.
+     * With a recipe set rule active the first child depends on every child, so a cold cache
+     * schedules the full expansion and answers {@code pending} instead of blocking (synchronous
+     * mode still expands immediately).
      */
-    public static IPatternDetails expandFirst(ItemStack aggregateStack, Level level) {
+    public static FirstChild firstChildOrPending(ItemStack aggregateStack, Level level) {
         ExpansionContext context = resolveContext(aggregateStack, level);
         if (context == null) {
-            return null;
+            return FirstChild.NONE;
         }
-        List<IPatternDetails> cached = context.cache().get(context.key());
-        if (cached != null && !cached.isEmpty()) {
-            return cached.get(0);
+        Expansion cached = context.cache().get(context.key());
+        if (cached != null) {
+            return cached.children().isEmpty() ? FirstChild.NONE : new FirstChild(cached.children().get(0), false);
+        }
+        if (context.options().recipeFilters().toSettings().isActive()) {
+            if (!synchronousMode) {
+                expandScheduledWithStatus(aggregateStack, level, null);
+                return new FirstChild(null, true);
+            }
+            List<IPatternDetails> children = expansion(context).children();
+            return children.isEmpty() ? FirstChild.NONE : new FirstChild(children.get(0), false);
         }
         for (AggregateRecipe recipe : context.recipes()) {
             IPatternDetails details = expandOne(recipe, context.options(), context.selection(), context.level());
             if (details != null) {
-                return details;
+                return new FirstChild(details, false);
             }
         }
+        return FirstChild.NONE;
+    }
+
+    /** {@link #firstChildOrPending} reduced to the child; {@code null} while pending. */
+    public static IPatternDetails expandFirst(ItemStack aggregateStack, Level level) {
+        return firstChildOrPending(aggregateStack, level).child();
+    }
+
+    /**
+     * Recipe set filter analysis behind the published children: what the rules excluded and why.
+     * Expands synchronously when the aggregate is not cached yet; {@code EMPTY} when no rule is active.
+     * Server-thread callers outside tests use {@link #cachedFilterResult} instead.
+     */
+    public static RecipeSetFilterResult filterResult(ItemStack aggregateStack, Level level) {
+        if (!recipeFiltersActive(aggregateStack)) {
+            return RecipeSetFilterResult.EMPTY;
+        }
+        ExpansionContext context = resolveContext(aggregateStack, level);
+        if (context == null) {
+            return RecipeSetFilterResult.EMPTY;
+        }
+        return expansion(context).filter();
+    }
+
+    /**
+     * Non-blocking {@link #filterResult} for menus and searches: the cached analysis, {@code EMPTY}
+     * when no rule is active, or {@code null} while the aggregate is not expanded yet. A cold
+     * aggregate is then expanded on the scheduled path and {@code onReady} (if given) runs once
+     * that expansion completes. In synchronous mode the analysis is computed immediately.
+     */
+    public static RecipeSetFilterResult cachedFilterResult(ItemStack aggregateStack, Level level, Runnable onReady) {
+        if (!recipeFiltersActive(aggregateStack)) {
+            return RecipeSetFilterResult.EMPTY;
+        }
+        ExpansionContext context = resolveContext(aggregateStack, level);
+        if (context == null) {
+            return RecipeSetFilterResult.EMPTY;
+        }
+        Expansion cached = context.cache().get(context.key());
+        if (cached != null) {
+            return cached.filter();
+        }
+        if (synchronousMode) {
+            return expansion(context).filter();
+        }
+        expandScheduledWithStatus(aggregateStack, level, onReady);
         return null;
+    }
+
+    /** Cheap check on the stack's own options, before any library lookup. */
+    public static boolean recipeFiltersActive(ItemStack aggregateStack) {
+        AggregatePatternOptions options = ModDataComponents.getAggregatePatternOptions(aggregateStack);
+        return options != null && options.recipeFilters().toSettings().isActive();
     }
 
     public static List<IPatternDetails> expand(ItemStack aggregateStack, Level level) {
@@ -256,21 +340,55 @@ public final class AggregatePatternExpander {
         if (context == null) {
             return List.of();
         }
-        List<IPatternDetails> cached = context.cache().get(context.key());
+        return expansion(context).children();
+    }
+
+    private static Expansion expansion(ExpansionContext context) {
+        Expansion cached = context.cache().get(context.key());
         if (cached != null) {
             return cached;
         }
 
         List<IPatternDetails> expanded = new ArrayList<>(context.recipes().size());
+        List<AggregateRecipe> sources = new ArrayList<>(context.recipes().size());
         for (AggregateRecipe recipe : context.recipes()) {
             IPatternDetails details = expandOne(recipe, context.options(), context.selection(), context.level());
             if (details != null) {
                 expanded.add(details);
+                sources.add(recipe);
             }
         }
-        List<IPatternDetails> frozen = List.copyOf(expanded);
-        context.cache().put(context.key(), frozen);
-        return frozen;
+        Expansion result = applyRecipeFilters(sources, expanded, context.options());
+        context.cache().put(context.key(), result);
+        return result;
+    }
+
+    /**
+     * Runs the recipe set rules over the published children (after selection and the per-recipe
+     * filters) and drops the excluded ones. With every rule off the children pass through untouched.
+     */
+    private static Expansion applyRecipeFilters(
+            List<AggregateRecipe> sources, List<IPatternDetails> children, AggregatePatternOptions options) {
+        RecipeSetFilterSettings settings = options.recipeFilters().toSettings();
+        if (!settings.isActive()) {
+            return new Expansion(List.copyOf(children), RecipeSetFilterResult.EMPTY);
+        }
+        List<RecipeShape<AEKey>> shapes = new ArrayList<>(children.size());
+        for (int index = 0; index < children.size(); index++) {
+            // Unanalysable children (overflowing amounts) stay out of the analysis and are kept.
+            RecipeShape<AEKey> shape = PatternShapes.of(sources.get(index), children.get(index));
+            if (shape != null) {
+                shapes.add(shape);
+            }
+        }
+        RecipeSetFilterResult filter = RecipeSetFilter.analyze(shapes, settings);
+        List<IPatternDetails> kept = new ArrayList<>(children.size());
+        for (int index = 0; index < children.size(); index++) {
+            if (!filter.isExcluded(sources.get(index).patternId())) {
+                kept.add(children.get(index));
+            }
+        }
+        return new Expansion(List.copyOf(kept), filter);
     }
 
     /**
@@ -300,9 +418,9 @@ public final class AggregatePatternExpander {
         if (context == null) {
             return new ScheduledExpansion(List.of(), true);
         }
-        List<IPatternDetails> cached = context.cache().get(context.key());
+        Expansion cached = context.cache().get(context.key());
         if (cached != null) {
-            return new ScheduledExpansion(cached, true);
+            return new ScheduledExpansion(cached.children(), true);
         }
         if (synchronousMode) {
             return new ScheduledExpansion(expand(aggregateStack, level), true);
@@ -315,7 +433,7 @@ public final class AggregatePatternExpander {
                 if (onCompletion != null) {
                     job.completionCallbacks.add(onCompletion);
                 }
-                return new ScheduledExpansion(List.copyOf(job.partial), false);
+                return partialExpansion(job);
             }
         }
         PendingExpansion job = new PendingExpansion(context);
@@ -323,6 +441,17 @@ public final class AggregatePatternExpander {
             job.completionCallbacks.add(onCompletion);
         }
         jobs.add(job);
+        return partialExpansion(job);
+    }
+
+    /**
+     * Incomplete result of a running job. Recipe set rules are applied only on completion, so
+     * while one is active the partial children may still contain excluded ones: publish none.
+     */
+    private static ScheduledExpansion partialExpansion(PendingExpansion job) {
+        if (job.options.recipeFilters().toSettings().isActive()) {
+            return new ScheduledExpansion(List.of(), false);
+        }
         return new ScheduledExpansion(List.copyOf(job.partial), false);
     }
 
@@ -349,6 +478,7 @@ public final class AggregatePatternExpander {
                 IPatternDetails details = expandOne(recipe, job.options, job.selection, job.level);
                 if (details != null) {
                     job.partial.add(details);
+                    job.partialSources.add(recipe);
                 }
                 if (System.nanoTime() >= deadline) {
                     runCompletions(completions);
@@ -356,8 +486,9 @@ public final class AggregatePatternExpander {
                 }
             }
             if (job.cursor >= job.recipes.size()) {
-                List<IPatternDetails> frozen = List.copyOf(job.partial);
-                expansionCache(server).put(job.key, frozen);
+                // Recipe set rules apply here, once; partial lists are withheld while one is active.
+                expansionCache(server).put(
+                        job.key, applyRecipeFilters(job.partialSources, job.partial, job.options));
                 iterator.remove();
                 AeAllPattern.LOGGER.info(
                         "Aggregate expansion completed: library={}, recipes={}, callbacks={}",
@@ -527,7 +658,7 @@ public final class AggregatePatternExpander {
         return new AggregateRecipe(
                 recipe.patternId(), recipe.recipeId(), recipe.kind(),
                 recipe.inputs(), recipe.inputSlots(), outputs,
-                probabilisticOutputMask, recipe.processingTicks());
+                probabilisticOutputMask, recipe.processingTicks(), recipe.hiddenIngredients());
     }
 
     /**

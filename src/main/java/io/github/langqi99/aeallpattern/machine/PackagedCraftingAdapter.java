@@ -115,7 +115,7 @@ final class PackagedCraftingAdapter implements MachineAdapter {
                 AeAllPattern.LOGGER.debug("Skipping unsupported packaged recipe {}", recipe.getId(), error);
             }
         }
-        snapshots.sort(Comparator.comparing(snapshot -> snapshot.fingerprint().stableKey()));
+        RecipeSnapshots.sortByStableKey(snapshots);
         return new RecipeCatalog(generation, snapshots, filtered);
     }
 

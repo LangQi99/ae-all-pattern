@@ -24,8 +24,6 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 @Pseudo
 @Mixin(targets = "io.github.lounode.ae2cs.common.me.logic.IntegratedInterfaceLogic", remap = false)
 public abstract class Ae2csIntegratedInterfaceLogicMixin {
-    @Unique private boolean aeallpattern$rerunning;
-
     @Inject(method = "updatePatterns", at = @At(value = "INVOKE",
             target = "Lappeng/api/networking/crafting/ICraftingProvider;requestUpdate(Lappeng/api/networking/IManagedGridNode;)V",
             shift = At.Shift.BEFORE))
@@ -48,7 +46,7 @@ public abstract class Ae2csIntegratedInterfaceLogicMixin {
             InternalInventory inventory = Reflect.field(this, "patternInventory", InternalInventory.class);
             if (patterns == null || patternInputs == null || inventory == null) return;
             patterns.removeIf(AggregatePatternMarkerDetails.class::isInstance);
-            Runnable rerun = aeallpattern$rerunning ? null : this::aeallpattern$rerunUpdatePatterns;
+            Runnable rerun = this::aeallpattern$rerunUpdatePatterns;
             AggregateProviderExpansion.expandSlots(inventory, level, rerun, pattern -> {
                 patterns.add(pattern);
                 for (IPatternDetails.IInput input : pattern.getInputs()) {
@@ -63,12 +61,9 @@ public abstract class Ae2csIntegratedInterfaceLogicMixin {
 
     @Unique
     private void aeallpattern$rerunUpdatePatterns() {
-        aeallpattern$rerunning = true;
         try {
             Reflect.invoke(this, "updatePatterns");
         } catch (ReflectiveOperationException | RuntimeException ignored) {
-        } finally {
-            aeallpattern$rerunning = false;
         }
     }
 }

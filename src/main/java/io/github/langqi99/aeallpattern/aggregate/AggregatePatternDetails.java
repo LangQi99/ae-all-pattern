@@ -41,7 +41,7 @@ public final class AggregatePatternDetails implements IPatternDetails, RoutingPa
                 ? java.util.Arrays.stream(inputs == null ? delegate.getInputs() : inputs)
                         .map(input -> input.getPossibleInputs().length > 0
                                 && java.util.Arrays.stream(input.getPossibleInputs())
-                                        .allMatch(stack -> stack.what() instanceof AEItemKey)
+                                        .allMatch(stack -> stack != null && stack.what() instanceof AEItemKey)
                                 ? new IgnoreInputNbtInput(input) : input)
                         .toArray(IInput[]::new)
                 : inputs;

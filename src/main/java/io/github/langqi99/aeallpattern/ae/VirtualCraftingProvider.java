@@ -332,6 +332,7 @@ public final class VirtualCraftingProvider implements ICraftingProvider {
             }
             long required = -1;
             for (var possible : expected[index].getPossibleInputs()) {
+                if (possible == null) continue;
                 if (possible.what().equals(key)
                         || (expected[index] instanceof io.github.langqi99.aeallpattern.aggregate.IgnoreInputNbtInput
                             && possible.what() instanceof AEItemKey template && template.getItem() == key.getItem())) {

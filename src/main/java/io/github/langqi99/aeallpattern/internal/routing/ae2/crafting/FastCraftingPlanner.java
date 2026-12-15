@@ -279,6 +279,16 @@ public final class FastCraftingPlanner {
         return true;
     }
 
+    /** Possible inputs without {@code null} entries; the same array when none is null. */
+    private static GenericStack[] nonNullPossible(GenericStack[] possible) {
+        for (GenericStack stack : possible) {
+            if (stack == null) {
+                return Arrays.stream(possible).filter(Objects::nonNull).toArray(GenericStack[]::new);
+            }
+        }
+        return possible;
+    }
+
     private static boolean sameItem(AEKey a, AEKey b) {
         return a instanceof AEItemKey ai && b instanceof AEItemKey bi && ai.getItem() == bi.getItem();
     }
@@ -428,8 +438,9 @@ public final class FastCraftingPlanner {
                         // already encodes this slot's per-craft durability cost (the chain was built
                         // from this slot's own getRemainingKey), so a 2-durability-per-craft recipe
                         // simply produces a chain whose length is the firings a full tool survives.
+                        GenericStack[] usablePossible = nonNullPossible(in.getPossibleInputs());
                         long usesPerFiring = Sat.mul(
-                                Math.max(1, in.getPossibleInputs()[0].amount()),
+                                Math.max(1, usablePossible.length == 0 ? 1 : usablePossible[0].amount()),
                                 Math.max(1, in.getMultiplier()));
                         slotOptions.add(List.of(new SlotChoice(List.of(
                                 CraftInput.of(chain.carrier(), usesPerFiring)))));
@@ -566,7 +577,7 @@ public final class FastCraftingPlanner {
                                                       ChildCraftingSimulationState snapshot,
                                                       ICraftingService craftingService,
                                                       Map<AEKey, List<AEKey>> craftableVariantCache) {
-        GenericStack[] possible = in.getPossibleInputs();
+        GenericStack[] possible = nonNullPossible(in.getPossibleInputs());
         if (!idOnly) {
             return Arrays.asList(possible);
         }
@@ -619,7 +630,7 @@ public final class FastCraftingPlanner {
             byKey.putIfAbsent(template.what(), template);
         }
         for (GenericStack possible : in.getPossibleInputs()) {
-            if (!(possible.what() instanceof AEItemKey template)
+            if (possible == null || !(possible.what() instanceof AEItemKey template)
                     || !conservativeDurabilityItems.contains(template.getItem())) {
                 continue;
             }
@@ -707,7 +718,7 @@ public final class FastCraftingPlanner {
                                                Set<AEKey> itemUnitKeys,
                                                Set<Item> conservativeDurabilityItems,
                                                @Nullable ReservedStockCraftingRequester reservedStock) {
-        GenericStack[] possible = in.getPossibleInputs();
+        GenericStack[] possible = nonNullPossible(in.getPossibleInputs());
         if (possible.length == 0 || !(possible[0].what() instanceof AEItemKey template)) {
             return ChainLookup.NONE;
         }
@@ -1177,7 +1188,7 @@ public final class FastCraftingPlanner {
         for (var sourceEntry : sourceFirings.entrySet()) {
             long times = sourceEntry.getValue();
             for (IPatternDetails.IInput slot : sourceEntry.getKey().getInputs()) {
-                GenericStack[] possible = slot.getPossibleInputs();
+                GenericStack[] possible = nonNullPossible(slot.getPossibleInputs());
                 if (possible.length <= 1) continue;
                 long remainingUnits = Sat.mul(times, Math.max(1, slot.getMultiplier()));
                 for (GenericStack option : possible) {
@@ -1272,6 +1283,7 @@ public final class FastCraftingPlanner {
             for (IPatternDetails.IInput slot : source.getInputs()) {
                 Set<AEKey> present = new HashSet<>();
                 for (GenericStack possible : slot.getPossibleInputs()) {
+                    if (possible == null) continue;
                     if (plan.grossDemand().containsKey(possible.what())) {
                         present.add(possible.what());
                     }

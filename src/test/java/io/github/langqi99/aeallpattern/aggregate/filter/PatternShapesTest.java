@@ -71,6 +71,51 @@ class PatternShapesTest {
     }
 
     @Test
+    void nullPossibleInputIsSkippedInShape() {
+        var nullLeading = new IPatternDetails() {
+            @Override
+            public AEItemKey getDefinition() {
+                return AEItemKey.of(Items.PAPER);
+            }
+
+            @Override
+            public IInput[] getInputs() {
+                IInput input = new IInput() {
+                    @Override
+                    public GenericStack[] getPossibleInputs() {
+                        return new GenericStack[]{null, new GenericStack(AEItemKey.of(Items.IRON_INGOT), 2)};
+                    }
+
+                    @Override
+                    public long getMultiplier() {
+                        return 1;
+                    }
+
+                    @Override
+                    public boolean isValid(AEKey input, Level level) {
+                        return false;
+                    }
+
+                    @Override
+                    public AEKey getRemainingKey(AEKey template) {
+                        return null;
+                    }
+                };
+                return new IInput[]{input};
+            }
+
+            @Override
+            public GenericStack[] getOutputs() {
+                return new GenericStack[]{new GenericStack(AEItemKey.of(Items.IRON_BLOCK), 1)};
+            }
+        };
+
+        RecipeShape<AEKey> shape = PatternShapes.of(recipe(), nullLeading);
+        assertEquals(2, shape.inputs().get(0).amount());
+        assertEquals(java.util.Set.of(AEItemKey.of(Items.IRON_INGOT)), shape.inputs().get(0).alternatives());
+    }
+
+    @Test
     void amountIsStackAmountTimesMultiplier() {
         RecipeShape<AEKey> shape = PatternShapes.of(recipe(), details(3, 3));
         assertEquals(9, shape.inputs().get(0).amount());

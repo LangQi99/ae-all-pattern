@@ -26,12 +26,15 @@ public final class PatternShapes {
             GenericStack[] possible = input.getPossibleInputs();
             // Insertion order keeps the primary (first possible) input first for the cycle pass.
             Set<AEKey> alternatives = new LinkedHashSet<>();
+            GenericStack primary = null;
             for (GenericStack stack : possible) {
+                if (stack == null) continue;
                 alternatives.add(stack.what());
+                if (primary == null) primary = stack;
             }
             long amount;
             try {
-                amount = possible.length == 0 ? 0 : Math.multiplyExact(possible[0].amount(), input.getMultiplier());
+                amount = primary == null ? 0 : Math.multiplyExact(primary.amount(), input.getMultiplier());
             } catch (ArithmeticException overflow) {
                 return null;
             }

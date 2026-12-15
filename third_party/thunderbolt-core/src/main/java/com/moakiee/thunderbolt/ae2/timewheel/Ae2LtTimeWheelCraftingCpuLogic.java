@@ -1143,7 +1143,7 @@ public final class Ae2LtTimeWheelCraftingCpuLogic {
             if (possibles.length != 1) {
                 return false;
             }
-            if (possibles[0].what() == null) {
+            if (possibles[0] == null || possibles[0].what() == null) {
                 return false;
             }
         }
@@ -1226,6 +1226,7 @@ public final class Ae2LtTimeWheelCraftingCpuLogic {
             }
 
             var possible = possibles[0];
+            if (possible == null) continue;
             var key = possible.what();
             long perCopy = multiplySaturated(possible.amount(), multiplier);
             if (key == null || perCopy <= 0) {

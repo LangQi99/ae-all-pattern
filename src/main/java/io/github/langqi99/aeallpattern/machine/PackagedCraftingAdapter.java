@@ -249,11 +249,17 @@ final class PackagedCraftingAdapter implements MachineAdapter {
             }
             List<ItemStack> inputs = new ArrayList<>(details.getInputs().length);
             for (IPatternDetails.IInput input : details.getInputs()) {
-                GenericStack[] possible = input.getPossibleInputs();
-                if (possible.length == 0) {
+                GenericStack primary = null;
+                for (GenericStack candidate : input.getPossibleInputs()) {
+                    if (candidate != null) {
+                        primary = candidate;
+                        break;
+                    }
+                }
+                if (primary == null) {
                     return null;
                 }
-                ItemStack stack = itemStack(possible[0], input.getMultiplier());
+                ItemStack stack = itemStack(primary, input.getMultiplier());
                 if (stack.isEmpty()) {
                     return null;
                 }

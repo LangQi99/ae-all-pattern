@@ -591,6 +591,7 @@ public final class AggregatePatternExpander {
     static boolean consumesDurability(IPatternDetails details) {
         for (IPatternDetails.IInput input : details.getInputs()) {
             for (GenericStack candidate : input.getPossibleInputs()) {
+                if (candidate == null) continue;
                 if (isDurabilityLoss(candidate.what(), input.getRemainingKey(candidate.what()))) {
                     return true;
                 }

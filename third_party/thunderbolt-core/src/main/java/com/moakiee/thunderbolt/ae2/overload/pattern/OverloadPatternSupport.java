@@ -59,7 +59,7 @@ public final class OverloadPatternSupport {
 
     private static ItemStack firstItemTemplate(GenericStack[] possibleInputs) {
         for (var possible : possibleInputs) {
-            if (possible.what() instanceof AEItemKey itemKey) {
+            if (possible != null && possible.what() instanceof AEItemKey itemKey) {
                 return itemKey.toStack((int) possible.amount());
             }
         }

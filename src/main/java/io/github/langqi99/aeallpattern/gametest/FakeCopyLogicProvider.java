@@ -71,6 +71,7 @@ public final class FakeCopyLogicProvider implements ICraftingProvider {
         for (IPatternDetails pattern : patterns) {
             for (IPatternDetails.IInput input : pattern.getInputs()) {
                 for (var possible : input.getPossibleInputs()) {
+                    if (possible == null) continue;
                     patternInputs.add(possible.what().dropSecondary());
                 }
             }

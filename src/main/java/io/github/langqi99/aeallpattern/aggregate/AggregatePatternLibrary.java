@@ -177,11 +177,16 @@ public final class AggregatePatternLibrary extends SavedData {
     public static String contentHash(List<AggregateRecipe> recipes) {
         // Evidence changes must invalidate expansion caches without changing recipe IDs,
         // which are also the player's persistent selection keys.
+        // The hidden-ingredient mark feeds the recipe set filters, so it is part of the hash too;
+        // the suffix is only appended when set, keeping every existing hash unchanged.
         return hashPatternIds(recipes.stream().map(recipe -> {
-            if (recipe.inputSlots().stream().noneMatch(AggregateInputSlot::viewerCatalyst)) return recipe.patternId();
+            String hidden = recipe.hiddenIngredients() ? ":hidden" : "";
+            if (recipe.inputSlots().stream().noneMatch(AggregateInputSlot::viewerCatalyst)) {
+                return recipe.patternId() + hidden;
+            }
             String signature = recipe.inputSlots().stream().map(slot -> slot.viewerCatalyst() ? "1" : "0")
                     .reduce("", String::concat);
-            return recipe.patternId() + ":viewer-catalysts:" + signature;
+            return recipe.patternId() + ":viewer-catalysts:" + signature + hidden;
         }).sorted().toList());
     }
 
@@ -292,6 +297,9 @@ public final class AggregatePatternLibrary extends SavedData {
                 raw.putString("Kind", recipe.kind().serializedName());
                 raw.putInt("ProcessingTicks", recipe.processingTicks());
                 raw.putInt("ProbabilisticOutputMask", recipe.probabilisticOutputMask());
+                if (recipe.hiddenIngredients()) {
+                    raw.putBoolean("HiddenIngredients", true);
+                }
                 ListTag inputs = new ListTag();
                 recipe.inputs().forEach(stack -> inputs.add(GenericStack.writeTag(stack)));
                 raw.put("GenericInputs", inputs);
@@ -330,7 +338,8 @@ public final class AggregatePatternLibrary extends SavedData {
                             AggregatePatternKind.fromName(raw.getString("Kind")),
                             inputs, inputSlots, outputs,
                             raw.getInt("ProbabilisticOutputMask"),
-                            raw.getInt("ProcessingTicks")));
+                            raw.getInt("ProcessingTicks"),
+                            raw.getBoolean("HiddenIngredients")));
                 } catch (RuntimeException error) {
                     AeAllPattern.LOGGER.warn("Skipping unreadable aggregate recipe page entry", error);
                 }

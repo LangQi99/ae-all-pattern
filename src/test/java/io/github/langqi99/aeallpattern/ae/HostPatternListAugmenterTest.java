@@ -93,6 +93,20 @@ class HostPatternListAugmenterTest {
     }
 
     @Test
+    void augmenterSkipsNullPossibleInputsAndPublishesEveryChild() {
+        var host = new NestedLogicHost();
+        var marker = marker(pattern("delegate"));
+        var nullChild = TestPatterns.patternWithNullPossibleInput("null-child", Items.OAK_LOG);
+        var plainChild = pattern("birch", Items.BIRCH_LOG);
+        host.logic.patterns.add(marker);
+
+        assertTrue(HostPatternListAugmenter.augment(host, marker, List.of(nullChild, plainChild)));
+
+        assertEquals(List.of(nullChild, plainChild), host.logic.patterns, "a null possible input dropped a child");
+        assertEquals(Set.of(AEItemKey.of(Items.OAK_LOG), AEItemKey.of(Items.BIRCH_LOG)), host.logic.patternInputs);
+    }
+
+    @Test
     void augmenterReturnsFalseForImmutableList() {
         var marker = marker(pattern("delegate"));
         var host = new ImmutableHost(List.of(marker));

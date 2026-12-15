@@ -167,7 +167,7 @@ public final class Ae2OverloadPatternDetails implements IPatternDetails, Overloa
         private static List<AEItemKey> collectItemKeys(GenericStack[] possibleInputs) {
             var result = new ArrayList<AEItemKey>(possibleInputs.length);
             for (var possible : possibleInputs) {
-                if (possible.what() instanceof AEItemKey itemKey) {
+                if (possible != null && possible.what() instanceof AEItemKey itemKey) {
                     result.add(itemKey);
                 }
             }
@@ -209,7 +209,7 @@ public final class Ae2OverloadPatternDetails implements IPatternDetails, Overloa
         var sourceInputs = sourceDetails.getInputs();
         for (int slot = 0; slot < sourceInputs.length; slot++) {
             for (var possibleInput : sourceInputs[slot].getPossibleInputs()) {
-                if (possibleInput.what().equals(expectedKey)) {
+                if (possibleInput != null && possibleInput.what().equals(expectedKey)) {
                     return overloadDetails.inputMode(slot);
                 }
             }
@@ -226,7 +226,7 @@ public final class Ae2OverloadPatternDetails implements IPatternDetails, Overloa
 
     private static boolean hasItemVariants(GenericStack[] possibleInputs) {
         for (var possibleInput : possibleInputs) {
-            if (possibleInput.what() instanceof AEItemKey) {
+            if (possibleInput != null && possibleInput.what() instanceof AEItemKey) {
                 return true;
             }
         }

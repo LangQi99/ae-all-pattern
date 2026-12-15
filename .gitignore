@@ -41,3 +41,9 @@ local.properties
 secrets.properties
 
 
+AGENTS.md
+.claude/
+.superpowers/
+# ── Local Project Infinity jars for compat inventory (never commit) ─
+tools/pack-jars/
+mods.zip

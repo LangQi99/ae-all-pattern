@@ -3,6 +3,7 @@ package io.github.langqi99.aeallpattern.network;
 import appeng.api.stacks.GenericStack;
 import io.github.langqi99.aeallpattern.aggregate.AggregatePatternSelectionMenu.Entry;
 import io.github.langqi99.aeallpattern.aggregate.AggregatePatternSelection;
+import io.github.langqi99.aeallpattern.aggregate.filter.ExclusionReason;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -54,6 +55,7 @@ public record AggregateSearchResultPayload(
             buffer.writeUtf(entry.patternId(), AggregatePatternSelection.MAX_ID_LENGTH);
             writeStacks(buffer, entry.inputs());
             writeStacks(buffer, entry.outputs());
+            buffer.writeByte(entry.excludedBy() == null ? 0 : 1 + entry.excludedBy().ordinal());
             buffer.writeBoolean(payload.enabledStates().get(index));
         }
     }
@@ -74,7 +76,9 @@ public record AggregateSearchResultPayload(
         List<Boolean> enabledStates = new ArrayList<>(count);
         for (int index = 0; index < count; index++) {
             String patternId = buffer.readUtf(AggregatePatternSelection.MAX_ID_LENGTH);
-            entries.add(new Entry(patternId, readStacks(buffer), readStacks(buffer)));
+            List<GenericStack> inputs = readStacks(buffer);
+            List<GenericStack> outputs = readStacks(buffer);
+            entries.add(new Entry(patternId, inputs, outputs, readReason(buffer)));
             enabledStates.add(buffer.readBoolean());
         }
         return new AggregateSearchResultPayload(
@@ -87,6 +91,15 @@ public record AggregateSearchResultPayload(
                 selectedResults,
                 entries,
                 enabledStates);
+    }
+
+    private static ExclusionReason readReason(FriendlyByteBuf buffer) {
+        int code = buffer.readUnsignedByte();
+        ExclusionReason[] reasons = ExclusionReason.values();
+        if (code > reasons.length) {
+            throw new IllegalArgumentException("invalid exclusion reason code: " + code);
+        }
+        return code == 0 ? null : reasons[code - 1];
     }
 
     private static void writeStacks(FriendlyByteBuf buffer, List<GenericStack> stacks) {

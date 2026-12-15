@@ -18,6 +18,7 @@ public record IgnoreInputNbtInput(IPatternDetails.IInput delegate) implements IP
     public boolean isValid(AEKey key, Level level) {
         if (key instanceof AEItemKey item) {
             for (GenericStack template : getPossibleInputs()) {
+                if (template == null) continue;
                 if (template.what() instanceof AEItemKey expected && item.getItem() == expected.getItem()) {
                     return true;
                 }

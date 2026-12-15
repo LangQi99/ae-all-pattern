@@ -102,6 +102,7 @@ public abstract class AdvPatternProviderLogicMixin {
         if (patternInputs != null) {
             for (IPatternDetails.IInput input : pattern.getInputs()) {
                 for (GenericStack possible : input.getPossibleInputs()) {
+                    if (possible == null) continue;
                     patternInputs.add(possible.what().dropSecondary());
                 }
             }

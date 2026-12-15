@@ -51,6 +51,7 @@ public abstract class Ae2csIntegratedInterfaceLogicMixin {
                 patterns.add(pattern);
                 for (IPatternDetails.IInput input : pattern.getInputs()) {
                     for (var possible : input.getPossibleInputs()) {
+                        if (possible == null) continue;
                         patternInputs.add(possible.what().dropSecondary());
                     }
                 }

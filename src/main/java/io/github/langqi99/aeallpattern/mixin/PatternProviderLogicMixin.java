@@ -96,6 +96,7 @@ public abstract class PatternProviderLogicMixin {
         for (IPatternDetails pattern : patterns) {
             for (IPatternDetails.IInput input : pattern.getInputs()) {
                 for (var possibleInput : input.getPossibleInputs()) {
+                    if (possibleInput == null) continue;
                     patternInputs.add(possibleInput.what().dropSecondary());
                 }
             }

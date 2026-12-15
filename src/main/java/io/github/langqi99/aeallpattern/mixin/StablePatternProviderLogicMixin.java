@@ -79,6 +79,7 @@ public abstract class StablePatternProviderLogicMixin {
         if (patternInputs != null) {
             for (IPatternDetails.IInput input : pattern.getInputs()) {
                 for (appeng.api.stacks.GenericStack possible : input.getPossibleInputs()) {
+                    if (possible == null) continue;
                     ((Set<appeng.api.stacks.AEKey>) patternInputs).add(possible.what().dropSecondary());
                 }
             }

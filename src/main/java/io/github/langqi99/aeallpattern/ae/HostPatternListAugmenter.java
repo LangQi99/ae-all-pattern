@@ -144,6 +144,7 @@ public final class HostPatternListAugmenter {
             for (IPatternDetails child : children) {
                 for (IPatternDetails.IInput input : child.getInputs()) {
                     for (GenericStack possible : input.getPossibleInputs()) {
+                        if (possible == null) continue;
                         inputs.add(possible.what().dropSecondary());
                     }
                 }

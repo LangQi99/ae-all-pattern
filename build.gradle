@@ -31,9 +31,6 @@ repositories {
     maven { url = 'https://api.modrinth.com/maven' }
     maven { url = 'https://modmaven.dev/' }
     maven { url = 'https://maven.blamejared.com' }
-    // The public endpoint redirects binary artifacts into /releases. Pointing
-    // Gradle there directly avoids resolving only the POM without the mod JAR.
-    maven { url = 'https://maven.blakesmods.com/releases' }
     maven {
         url = 'https://www.cursemaven.com'
         content { includeGroup 'curse.maven' }
@@ -207,10 +204,9 @@ dependencies {
     // Runtime-only generic JEI compatibility fixture. No Mystical Agriculture
     // classes are referenced by the implementation.
     if (project.property('runtime_mystical_agriculture').toBoolean()) {
-        // Their published POMs contain no packaging metadata, so request the
-        // binary artifacts explicitly for the development runtime fixture.
-        localRuntime "com.blakebr0.cucumber:Cucumber:${cucumber_version}@jar"
-        localRuntime "com.blakebr0.mysticalagriculture:MysticalAgriculture:${mystical_agriculture_version}@jar"
+        // Pin the original binaries by Modrinth file ID. The old Maven URLs now return 404.
+        localRuntime "maven.modrinth:Rw1NrDzF:${cucumber_file_id}"
+        localRuntime "maven.modrinth:C95ReXie:${mystical_agriculture_file_id}"
     }
 
     // Large-tech fixtures used by the video showcase. They remain runtime-only:
@@ -251,7 +247,7 @@ dependencies {
 
     // Packaging integration fixture: PackagedAuto + Extended Crafting bridge.
     if (project.property('runtime_packaged_addons').toBoolean()) {
-        localRuntime "com.blakebr0.cucumber:Cucumber:${cucumber_version}@jar"
+        localRuntime "maven.modrinth:Rw1NrDzF:${cucumber_file_id}"
         localRuntime "curse.maven:extended-crafting-268387:7180800"
         localRuntime "curse.maven:packaged-auto-308380:7329743"
         localRuntime "curse.maven:packaged-ex-crafting-322861:8533371"

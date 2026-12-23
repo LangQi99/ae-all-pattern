@@ -1,10 +1,12 @@
 package io.github.langqi99.aeallpattern.internal.routing.core.planner;
 
 import java.util.ArrayList;
-import java.util.LinkedHashSet;
 import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Predicate;
+import java.util.function.ToIntFunction;
 
 /**
  * Immutable snapshot the planner runs against: patterns indexed by their output item, plus a
@@ -20,9 +22,45 @@ public final class CraftGraph<K> {
     private final Map<ReusableStockKey<K>, Long> reusableStock;
     private final Map<ReusableStockRouteKey<K>, List<K>> reusableStockRoutes;
 
+    private final ToIntFunction<K> materialRank;
+    private final Predicate<CraftPattern<K>> recovery;
+
+    public int materialRank(K key) {
+        return materialRank.applyAsInt(key);
+    }
+
+    public boolean recovery(CraftPattern<K> pattern) {
+        return recovery.test(pattern);
+    }
+
+    /** For a recycling route, spending a freshly produced tool defeats the purpose. */
+    boolean recyclesNewItems(CraftPlan<K> plan) {
+        Map<K, Long> consumed = new HashMap<>();
+        for (var step : plan.firings().entrySet()) {
+            if (step.getValue() == 0 || !recovery(step.getKey())) continue;
+            for (var input : step.getKey().inputs()) {
+                long needed = consumed.merge(input.key(), input.unitsFor(step.getValue()), Sat::add);
+                if (needed > plan.usedStock().getOrDefault(input.key(), 0L)) return true;
+            }
+        }
+        return !consumed.isEmpty() && plan.firings().keySet().stream().anyMatch(p -> consumed.containsKey(p.output()));
+    }
+
+    CraftGraph<K> withoutRecovery() {
+        Map<K, List<CraftPattern<K>>> copy = new HashMap<>();
+        patternsByOutput.forEach((key, values) -> {
+            var retained = values.stream().filter(recovery.negate()).toList();
+            if (!retained.isEmpty()) copy.put(key, retained);
+        });
+        return new CraftGraph<>(copy, stock, reusableStock, reusableStockRoutes, materialRank, recovery);
+    }
+
     private CraftGraph(Map<K, List<CraftPattern<K>>> patternsByOutput, Map<K, Long> stock,
                        Map<ReusableStockKey<K>, Long> reusableStock,
-                       Map<ReusableStockRouteKey<K>, List<K>> reusableStockRoutes) {
+                       Map<ReusableStockRouteKey<K>, List<K>> reusableStockRoutes,
+                       ToIntFunction<K> materialRank, Predicate<CraftPattern<K>> recovery) {
+        this.materialRank = materialRank;
+        this.recovery = recovery;
         this.patternsByOutput = patternsByOutput;
         this.stock = stock;
         this.reusableStock = reusableStock;
@@ -76,6 +114,15 @@ public final class CraftGraph<K> {
         private final Map<ReusableStockRouteKey<K>, LinkedHashSet<K>> reusableStockRoutes =
                 new HashMap<>();
 
+        private ToIntFunction<K> materialRank = key -> 0;
+        private Predicate<CraftPattern<K>> recovery = pattern -> false;
+
+        public Builder<K> materialRules(ToIntFunction<K> rank, Predicate<CraftPattern<K>> stockOnly) {
+            materialRank = rank;
+            recovery = stockOnly;
+            return this;
+        }
+
         /** Adds a pattern; patterns for the same output keep insertion order (= preference order). */
         public Builder<K> pattern(CraftPattern<K> pattern) {
             patterns.computeIfAbsent(pattern.output(), k -> new ArrayList<>()).add(pattern);
@@ -128,7 +175,7 @@ public final class CraftGraph<K> {
             reusableStockRoutes.forEach((route, variants) ->
                     frozenRoutes.put(route, List.copyOf(variants)));
             return new CraftGraph<>(frozen, Map.copyOf(stock), Map.copyOf(reusableStock),
-                    Map.copyOf(frozenRoutes));
+                    Map.copyOf(frozenRoutes), materialRank, recovery);
         }
     }
 }

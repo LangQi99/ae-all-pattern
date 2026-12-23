@@ -4,6 +4,7 @@ import appeng.api.stacks.AEItemKey;
 import appeng.api.stacks.AEKey;
 import appeng.api.stacks.GenericStack;
 import appeng.client.gui.Icon;
+import io.github.langqi99.aeallpattern.aggregate.AggregateMetadataView;
 import io.github.langqi99.aeallpattern.aggregate.AggregatePatternConfigMenu;
 import io.github.langqi99.aeallpattern.aggregate.AggregatePatternRef;
 import io.github.langqi99.aeallpattern.aggregate.AggregatePatternSelectionMenu;
@@ -94,6 +95,7 @@ public final class AggregatePatternSelectionScreen extends AbstractContainerScre
     private final Map<Integer, List<AggregatePatternSelectionMenu.Entry>> pendingPages = new HashMap<>();
     private final Map<Integer, List<Boolean>> pendingEnabledStates = new HashMap<>();
     private int currentResultPage;
+    private long metadataRevision = AggregateMetadataView.revision();
     private int resultPageCount = 1;
     private boolean initialPageRequested;
     /** First visible grid row; the grid scrolls by whole rows so columns stay put. */
@@ -447,6 +449,10 @@ public final class AggregatePatternSelectionScreen extends AbstractContainerScre
     @Override
     protected void containerTick() {
         super.containerTick();
+        // Refresh the existing view in place if a new catalog arrives while it is open.
+        if (!settingsPage && !searchDirty && metadataRevision != AggregateMetadataView.revision()) {
+            requestResultPage(currentResultPage);
+        }
         // Debounce typing, then let the server filter the complete recipe list.
         if (!settingsPage && searchDirty && searchBox != null
                 && System.currentTimeMillis() - lastSearchAt > 250) {
@@ -460,6 +466,7 @@ public final class AggregatePatternSelectionScreen extends AbstractContainerScre
         if (searchBox == null) {
             return;
         }
+        metadataRevision = AggregateMetadataView.revision();
         pendingRequestId = UUID.randomUUID();
         searchPending = true;
         pendingPages.clear();

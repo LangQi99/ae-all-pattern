@@ -14,10 +14,21 @@ public final class AggregateMetadataView {
     private static final Map<UUID, Entry> ENTRIES = new ConcurrentHashMap<>();
     private static final AtomicLong REVISION = new AtomicLong();
 
+    private static volatile long generation = -1;
+
+    public static long generation() {
+        return generation;
+    }
+
     private AggregateMetadataView() {
     }
 
     public static void replace(Collection<Entry> entries) {
+        replace(entries, -1);
+    }
+
+    public static void replace(Collection<Entry> entries, long recipeGeneration) {
+        generation = recipeGeneration;
         ENTRIES.clear();
         entries.forEach(entry -> ENTRIES.put(entry.libraryId(), entry));
         REVISION.incrementAndGet();

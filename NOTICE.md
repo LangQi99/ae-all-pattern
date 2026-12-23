@@ -55,7 +55,9 @@ The private routing engine is adapted from
 [Thunderbolt Core](https://github.com/ae2lt/Thunderbolt-Core), upstream release
 1.0.6 (source snapshot 1.0.6.1). Selected planner and AE2 adapter code was moved
 to the private AE All Pattern namespace and modified for router-scoped
-activation. It remains licensed under GNU LGPL 3.0; the upstream `LICENSE` is
+activation. Local changes on 2026-12-24 add stock allocation for alternative
+ingredients, order-aware route scoring and a guard against manufacturing
+equipment for recycling. The adapted routing code remains licensed under GNU LGPL 3.0; the upstream `LICENSE` is
 retained under `third_party/thunderbolt-core` and included in the release JAR.
 
 No upstream asset namespace is bundled: adapted assets live under the

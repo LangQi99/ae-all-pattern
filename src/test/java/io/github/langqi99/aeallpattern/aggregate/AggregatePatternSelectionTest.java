@@ -12,6 +12,21 @@ import org.junit.jupiter.api.Test;
 
 class AggregatePatternSelectionTest {
     @Test
+    void dormantIdsDoNotCorruptTooltipCountsOrChangeTheDefault() {
+        var ids = java.util.stream.IntStream.range(0, 100).mapToObj(i -> "recipe-" + i).toList();
+        var saved = new AggregatePatternSelection(false, ids, "a".repeat(64), 60);
+        var encoded = AggregatePatternSelection.CODEC.encodeStart(JsonOps.INSTANCE, saved).getOrThrow();
+        var restored = AggregatePatternSelection.CODEC.parse(JsonOps.INSTANCE, encoded).getOrThrow();
+        assertEquals(saved, restored);
+        assertEquals(60, restored.countFor("a".repeat(64), 100));
+        assertEquals(-1, restored.countFor("b".repeat(64), 100));
+        assertFalse(restored.isEnabled("recipe-99"));
+        assertTrue(restored.isEnabled("future"));
+        assertTrue(restored.toggled("recipe-8").isEnabled("recipe-8"));
+        assertFalse(restored.toggled("recipe-8").isEnabled("recipe-99"));
+    }
+
+    @Test
     void absentSelectionPublishesEverything() {
         assertTrue(AggregatePatternSelection.ALL_ENABLED.isEnabled("a"));
         assertTrue(AggregatePatternSelection.ALL_ENABLED.isEnabled("b"));

@@ -1,25 +1,26 @@
 package io.github.langqi99.aeallpattern.network;
 
-import io.github.langqi99.aeallpattern.aggregate.AggregatePatternLibrary;
 import io.github.langqi99.aeallpattern.aggregate.AggregatePatternData;
 import io.github.langqi99.aeallpattern.aggregate.AggregatePatternExpander;
+import io.github.langqi99.aeallpattern.aggregate.AggregatePatternLibrary;
 import io.github.langqi99.aeallpattern.aggregate.AggregateProviderRefreshService;
 import io.github.langqi99.aeallpattern.aggregate.AggregateRecipe;
 import io.github.langqi99.aeallpattern.compat.mekanism.RotaryCondensentratorSupport;
 import io.github.langqi99.aeallpattern.machine.MachineAdapterRegistry;
 import io.github.langqi99.aeallpattern.machine.MachineTargetResolver;
+import io.github.langqi99.aeallpattern.recipe.RecipeIndexService;
 import io.github.langqi99.aeallpattern.registry.ModDataComponents;
 import io.github.langqi99.aeallpattern.registry.ModItems;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.UUID;
 import java.util.Objects;
+import java.util.UUID;
 import net.minecraft.core.BlockPos;
-import net.minecraft.resources.ResourceLocation;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvents;
@@ -38,6 +39,11 @@ public final class AggregateGenerationService {
     public static void handle(GenerateAggregatePayload payload, ServerPlayer player) {
         long now = player.level().getGameTime();
         UPLOADS.entrySet().removeIf(entry -> now - entry.getValue().lastUpdateTick > UPLOAD_TIMEOUT_TICKS);
+        if (payload.generation() != RecipeIndexService.generation()) {
+            UPLOADS.remove(new UploadKey(player.getUUID(), payload.uploadId()));
+            if (payload.pageIndex() == 0) AggregateMetadataSyncService.send(player);
+            return;
+        }
         if (!validTarget(payload, player)) {
             return;
         }
@@ -61,6 +67,11 @@ public final class AggregateGenerationService {
         }
         var library = AggregatePatternLibrary.get(Objects.requireNonNull(player.getServer()));
         boolean refresh = payload.replacementLibraryId() != null;
+        // Two viewers can finish scanning the same catalog out of order on login.
+        if (refresh && !AggregateStartupRefreshState.isRequired(player.getServer(), payload.replacementLibraryId())) {
+            AggregateMetadataSyncService.send(player);
+            return;
+        }
         var ref = refresh
                 ? library.replace(player.getServer(), payload.replacementLibraryId(),
                         payload.catalystId(), payload.machineTranslationKey(), recipes)
@@ -113,7 +124,8 @@ public final class AggregateGenerationService {
         if (payload.replacementLibraryId() != null) {
             return AggregatePatternLibrary.get(Objects.requireNonNull(player.getServer()))
                     .find(payload.replacementLibraryId())
-                    .filter(entry -> entry.batchCount() == 1)
+                    .filter(entry -> entry.batchCount() == 1 && entry.variant().isEmpty())
+                    .filter(entry -> !RotaryCondensentratorSupport.isRotaryCondensentrator(entry.catalystId()))
                     .filter(entry -> entry.catalystId().equals(payload.catalystId()))
                     .filter(entry -> entry.machineTranslationKey().equals(payload.machineTranslationKey()))
                     .isPresent();
@@ -152,12 +164,14 @@ public final class AggregateGenerationService {
         private final ResourceLocation catalystId;
         private final String machineKey;
         private final UUID replacementLibraryId;
+        private final long generation;
         private final int pageCount;
         private final int totalRecipeCount;
         private final Map<Integer, List<AggregateRecipe>> pages = new HashMap<>();
         private long lastUpdateTick;
 
         private Upload(GenerateAggregatePayload first, long now) {
+            generation = first.generation();
             machinePos = first.machinePos();
             catalystId = first.catalystId();
             machineKey = first.machineTranslationKey();
@@ -168,7 +182,7 @@ public final class AggregateGenerationService {
         }
 
         private boolean matches(GenerateAggregatePayload page) {
-            return machinePos.equals(page.machinePos())
+            return generation == page.generation() && machinePos.equals(page.machinePos())
                     && catalystId.equals(page.catalystId())
                     && machineKey.equals(page.machineTranslationKey())
                     && Objects.equals(replacementLibraryId, page.replacementLibraryId())

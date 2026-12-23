@@ -2,10 +2,13 @@ package io.github.langqi99.aeallpattern.aggregate;
 
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
+import java.util.AbstractList;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.RandomAccess;
+import java.util.Set;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
 
@@ -18,7 +21,18 @@ import net.minecraft.network.codec.StreamCodec;
  * That way both extremes ("all selected" and "nothing selected") stay tiny: selecting
  * everything removes the component, deselecting everything is an inverted empty list.</p>
  */
-public record AggregatePatternSelection(boolean inverted, List<String> ids) {
+public record AggregatePatternSelection(boolean inverted, List<String> ids, String countedCatalog, int enabledCount) {
+    public AggregatePatternSelection(boolean inverted, List<String> ids) {
+        this(inverted, ids, "", -1);
+    }
+
+    /** The tooltip count is a hint for exactly one snapshot, never the publication policy. */
+    public int countFor(String catalogHash, int total) {
+        if (isAllEnabled()) return total;
+        if (isNoneEnabled()) return 0;
+        return countedCatalog.equals(catalogHash) && enabledCount <= total ? enabledCount : -1;
+    }
+
     public static final int MAX_IDS = Integer.MAX_VALUE;
     public static final int MAX_ID_LENGTH = 160;
 
@@ -27,13 +41,19 @@ public record AggregatePatternSelection(boolean inverted, List<String> ids) {
 
     public static final Codec<AggregatePatternSelection> CODEC = RecordCodecBuilder.create(instance -> instance.group(
             Codec.BOOL.optionalFieldOf("inverted", false).forGetter(AggregatePatternSelection::inverted),
-            Codec.STRING.listOf().optionalFieldOf("ids", List.of()).forGetter(AggregatePatternSelection::ids)
+            Codec.STRING.listOf().optionalFieldOf("ids", List.of()).forGetter(AggregatePatternSelection::ids),
+            Codec.STRING.optionalFieldOf("counted_catalog", "").forGetter(AggregatePatternSelection::countedCatalog),
+            Codec.INT.optionalFieldOf("enabled_count", -1).forGetter(AggregatePatternSelection::enabledCount)
     ).apply(instance, AggregatePatternSelection::new));
 
     public static final StreamCodec<RegistryFriendlyByteBuf, AggregatePatternSelection> STREAM_CODEC =
             StreamCodec.of(AggregatePatternSelection::encode, AggregatePatternSelection::decode);
 
     public AggregatePatternSelection {
+        if (countedCatalog == null || countedCatalog.length() != 64 || enabledCount < 0) {
+            countedCatalog = "";
+            enabledCount = -1;
+        }
         if (ids == null) {
             ids = List.of();
         }
@@ -47,7 +67,25 @@ public record AggregatePatternSelection(boolean inverted, List<String> ids) {
             }
             distinct.add(id);
         }
-        ids = List.copyOf(distinct);
+        ids = distinct.size() <= 32 ? List.copyOf(distinct) : new IndexedIds(distinct);
+    }
+
+    /** Keep the list codec and iteration order, but avoid quadratic expansion of large allow lists. */
+    private static final class IndexedIds extends AbstractList<String> implements RandomAccess {
+        private final List<String> values;
+        private final Set<String> membership;
+        private final int hash;
+
+        IndexedIds(LinkedHashSet<String> ids) {
+            values = List.copyOf(ids);
+            membership = ids;
+            hash = values.hashCode();
+        }
+
+        @Override public String get(int index) { return values.get(index); }
+        @Override public int size() { return values.size(); }
+        @Override public boolean contains(Object id) { return membership.contains(id); }
+        @Override public int hashCode() { return hash; }
     }
 
     /** True when the aggregate should publish this child pattern. */
@@ -98,7 +136,8 @@ public record AggregatePatternSelection(boolean inverted, List<String> ids) {
     }
 
     /**
-     * Removes ids that no longer exist and stores whichever side of the current catalog is
+     * Produces a temporary view only. Persisting this result would lose missing IDs and
+     * change the policy for future recipes. Removes absent IDs and chooses whichever side is
      * smaller. The existing mode decides the state of newly discovered ids before compaction:
      * a disabled-id list enables new recipes, while an enabled-id list keeps them disabled.
      */
@@ -144,6 +183,8 @@ public record AggregatePatternSelection(boolean inverted, List<String> ids) {
 
     private static void encode(RegistryFriendlyByteBuf buffer, AggregatePatternSelection selection) {
         buffer.writeBoolean(selection.inverted);
+        buffer.writeUtf(selection.countedCatalog, 64);
+        buffer.writeVarInt(selection.enabledCount);
         buffer.writeVarInt(selection.ids.size());
         for (String id : selection.ids) {
             buffer.writeUtf(id, MAX_ID_LENGTH);
@@ -152,6 +193,8 @@ public record AggregatePatternSelection(boolean inverted, List<String> ids) {
 
     private static AggregatePatternSelection decode(RegistryFriendlyByteBuf buffer) {
         boolean inverted = buffer.readBoolean();
+        String countedCatalog = buffer.readUtf(64);
+        int enabledCount = buffer.readVarInt();
         int count = buffer.readVarInt();
         if (count < 0 || count > MAX_IDS) {
             throw new IllegalArgumentException("invalid aggregate pattern selection count: " + count);
@@ -160,6 +203,6 @@ public record AggregatePatternSelection(boolean inverted, List<String> ids) {
         for (int index = 0; index < count; index++) {
             ids.add(buffer.readUtf(MAX_ID_LENGTH));
         }
-        return new AggregatePatternSelection(inverted, ids);
+        return new AggregatePatternSelection(inverted, ids, countedCatalog, enabledCount);
     }
 }

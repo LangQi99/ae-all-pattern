@@ -105,5 +105,11 @@ final class RoutingPolicyPlannerTest {
         var waitingPlan = CraftPlannerV2.plan(
                 graph, "A", 1, CraftingRoutePolicy.DEFAULT.withFast(true));
         assertEquals(1L, firingsOf(waitingPlan, deepHighYield));
+        var fallback = new CraftPattern<>("A", 1, List.of(CraftInput.of("shortRaw", 1)),
+                new RouteMetadata("aggregate", true, 1));
+        var mixed = CraftGraph.<String>builder()
+                .pattern(shortLowYield).pattern(deepHighYield).pattern(makeB).pattern(fallback)
+                .stock("shortRaw", 10).stock("deepRaw", 10).build();
+        assertEquals(1L, firingsOf(CraftPlannerV2.plan(mixed, "A", 1, CraftingRoutePolicy.DEFAULT), deepHighYield));
     }
 }

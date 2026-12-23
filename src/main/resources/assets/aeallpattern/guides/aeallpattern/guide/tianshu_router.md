@@ -19,6 +19,8 @@ Feasibility always comes first. Other preferences can favor shorter dependency c
 
 Aggregate patterns have priority -1 by default, so manually encoded patterns at priority 0 take precedence.
 
+With the default preferences, Tianshu checks how much of the order can be made from stock. It reserves scarce ingredients for slots that need them and can combine compatible substitutes. Among comparable routes it favors less upstream work, ordinary materials such as plain glass, then more plentiful stock. For example, six plain glass blocks can make quartz fiber without spending a large reserve of special glass. Generated tool-to-nugget recipes can use stored equipment but cannot order new tools for recycling.
+
 ## Advanced qualifications
 
 Independent byproduct orders are off by default. Enabling them can start an expensive recipe just to obtain a secondary output.

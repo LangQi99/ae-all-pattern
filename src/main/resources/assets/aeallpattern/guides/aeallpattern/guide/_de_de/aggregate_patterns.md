@@ -21,6 +21,8 @@ Fertigungsschablonen verwenden einen Molekularassembler. Verarbeitungsschablonen
 
 Halte ein Aggregat-Muster und rechtsklicke, um sein Verwaltungspanel zu öffnen. Verwende die Tabs, um Rezepte auszuwählen und Kodierungs-Einstellungen zu bearbeiten. Eingaben sind Zutaten, die vom Rezept verbraucht oder benötigt werden; Ausgaben sind die zurückgegebenen Produkte. Die Suche filtert den Katalog, nicht das physische Inventar der Maschine. Die Suche steht standardmäßig auf **Ausgaben**; wähle **Eingaben**, um Rezepte zu finden, die eine Zutat verwenden, oder **Alle**, um beide Seiten abzugleichen. Alle auswählen und Auswahl aufheben wirken auf die aktuellen Suchergebnisse über jede Seite hinweg.
 
+Neue Muster schließen neue Rezepte automatisch ein. Leere die Suche und wähle alle Rezepte ab, um nur ausdrücklich ausgewählte Rezepte freizugeben. Jedes Muster behält seine Auswahl auch dann, wenn ein Rezept vorübergehend fehlt. Bei geänderten Zutaten bleibt die Auswahl erhalten, sofern Typ, Rezept-ID und Ausgaben eindeutig übereinstimmen.
+
 Große Kataloge werden in der Server-Bibliothek gespeichert und in begrenzten Seiten übertragen. Behalte die Welt-/Serverdaten, wenn du einen Spielstand verschiebst, nicht nur den Muster-Gegenstand. Sichere die Welt, bevor du den Mod aktualisierst. Rezept-Auswahlen gehören zu jedem physischen Muster.
 
 Das Deaktivieren eines Rezepts entfernt es aus dem veröffentlichten Katalog. Kodierungs-Optionen wie das Entfernen von Flüssigkeiten, Chemikalien oder Katalysatoren können Muster für die echte Maschine ungeeignet machen: aktiviere sie nur, wenn deine Automatisierung diese Anforderungen separat bereitstellt.

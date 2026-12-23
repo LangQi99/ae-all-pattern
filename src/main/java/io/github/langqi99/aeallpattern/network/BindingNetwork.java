@@ -10,7 +10,7 @@ public final class BindingNetwork {
     }
 
     public static void register(RegisterPayloadHandlersEvent event) {
-        var registrar = event.registrar("3");
+        var registrar = event.registrar("4");
         registrar.playToClient(
                 BindingSyncPayload.TYPE,
                 BindingSyncPayload.STREAM_CODEC,
@@ -19,7 +19,7 @@ public final class BindingNetwork {
                 AggregateMetadataPayload.TYPE,
                 AggregateMetadataPayload.STREAM_CODEC,
                 (payload, context) -> context.enqueueWork(() ->
-                        AggregateMetadataView.replace(payload.entries())));
+                        AggregateMetadataView.replace(payload.entries(), payload.generation())));
         registrar.playToServer(
                 GenerateAggregatePayload.TYPE,
                 GenerateAggregatePayload.STREAM_CODEC,

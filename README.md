@@ -27,7 +27,7 @@ Right-click it for English/Chinese tutorials, or use GuideME's Open Guide key wh
 The guide explains the Generator, Aggregate Patterns, Linker/Binder, Tianshu Router and multiblock troubleshooting.
 
 1. Hold an **All Pattern Generator** and sneak-right-click a machine.
-2. The generated **Aggregate Pattern** contains every encodable recipe discovered for that machine. Very large catalogs are transferred and stored in bounded pages instead of one oversized packet or item tag. Existing catalogs are rescanned once per server startup by the first available JEI or EMI/TMRV client, and their server-library UUID is updated in place.
+2. The generated **Aggregate Pattern** contains every encodable recipe discovered for that machine. Very large catalogs are transferred and stored in bounded pages instead of one oversized packet or item tag. After startup or a datapack reload, JEI or EMI/TMRV can refresh existing catalogs in place. If a scan finds fewer recipes, the client checks again before replacing the catalog.
 3. Insert it into an AE2 Pattern Provider or a supported provider add-on. AE sees the selected child recipes as normal crafting or processing patterns.
 4. Hold the Aggregate Pattern and right-click to search its contents, enable or disable individual recipes, and change its encoding rules.
 
@@ -46,7 +46,7 @@ The Linker is a real AE node: it uses one channel and 2 AE/t. The Binder and Gen
 
 Each Aggregate Pattern keeps its own settings. The AE-style management screen searches outputs by default. Choose Inputs, Outputs, or All to control the search scope and publish only the recipes you want. Bulk selection follows the current search scope across every page. Large catalogs use server-backed pages of 1,024 recipes by default, without limiting search or bulk selection to the current page.
 
-Recipe checkboxes are stored on the physical item as recipe IDs only. The item automatically keeps whichever list is shorter—enabled recipes or disabled recipes. After a catalog refresh, removed IDs are discarded; newly added recipes follow the previous majority default and the surviving choices keep their meaning.
+New patterns include new recipes automatically. Use **Deselect All** with an empty search to switch to an allow list. Each item remembers its own exceptions even if recipes disappear for a while. An ingredient change keeps the old selection when the recipe type, registry ID and output items identify a single match.
 
 | Setting | Effect | Default |
 | --- | --- | :---: |
@@ -72,6 +72,8 @@ When a Router is online on the same ME network, the crafting confirmation screen
 - fewer waits / more immediately available machines.
 
 The default Aggregate Pattern priority is `-1`, so a player's explicitly encoded patterns at priority `0` remain preferred. Router defaults are stored on the block, while a single order can temporarily override and recalculate them in the confirmation screen. Secondary outputs cannot trigger an expensive recipe by themselves unless **Independent byproduct orders** is explicitly enabled.
+
+With the default preferences, Tianshu checks how much of the order can be made from stock. It reserves scarce ingredients for slots that need them and can combine compatible substitutes. Among comparable routes it favors less upstream work, ordinary materials such as plain glass, then more plentiful stock. For example, six plain glass blocks can make quartz fiber without spending a large reserve of special glass. Generated tool-to-nugget recipes can use stored equipment but cannot order new tools for recycling.
 
 The default-on **Amplifying cycles** qualification recognizes direct gain loops such as `A + D -> 2 A`. It reserves a real `A` as the startup seed, plans against the net `+1 A` produced per operation, and repeats the recipe only until downstream demand is covered. It fails closed when the seed is absent or the loop has no positive gain, and can be disabled globally on the Router or temporarily for one order.
 
@@ -118,7 +120,7 @@ AE 全样板用于减少 AE2 自动化中重复编码、整理和维护成百上
 指南提供中英文内容，说明生成器、聚合样板、链接器/绑定器、天枢路由器以及多方块排查。
 
 1. 手持**全样板生成器**，潜行右击一台机器。
-2. 生成的**聚合样板**会包含这台机器可编码的全部配方。面对数百、数千条配方时，数据会分批传输并分页保存在服务端，不会全部塞进一次网络包或物品 NBT。每次服务端启动后，首个可用的 JEI 或 EMI/TMRV 客户端会扫描一次已有目录，并在不改变服务端 UUID 的前提下更新内容。
+2. 生成的**聚合样板**会包含这台机器可编码的全部配方。面对数百、数千条配方时，数据会分批传输并分页保存在服务端，不会全部塞进一次网络包或物品 NBT。服务端启动或重载数据包后，JEI 或 EMI/TMRV 会自动复查支持刷新的目录。发现配方变少时，客户端会再扫一次，确认两次内容一致后才更新。
 3. 把聚合样板直接放入 AE2 样板供应器或受支持的附属供应器；其中启用的子样板会像普通 AE 样板一样参与合成。
 4. 手持聚合样板右击，可按输入或输出搜索完整配方库、单独启用或禁用配方，并调整编码规则。
 
@@ -137,7 +139,7 @@ AE 全样板用于减少 AE2 自动化中重复编码、整理和维护成百上
 
 每张聚合样板独立保存自己的设置。AE 风格的管理界面默认搜索产物，可切换“原料”“产物”或“全部”，并只发布玩家真正需要的配方。全选和取消全选会遵循当前搜索范围，作用于所有分页中的匹配配方。大型目录默认按每页 1024 个样板由服务端分页加载，但搜索和批量选择仍作用于完整目录。
 
-配方勾选状态只在实体物品中保存配方 ID，并自动在“已启用列表”和“已禁用列表”中选择较短的一边。目录刷新后，已删除的 ID 会被清理，新增配方按原有的多数默认状态处理，其余勾选语义保持不变。
+新样板默认接纳新增配方。清空搜索后点「取消全选」，再勾选想要的配方，之后就只发布勾选过的配方。每张样板独立记住选择，临时消失的配方回来后仍沿用原来的开关。配方更换原料时，只要类型、配方 ID 和产物能唯一对应，原来的选择也会保留。
 
 | 选项 | 作用 | 默认 |
 | --- | --- | :---: |
@@ -163,6 +165,8 @@ AE 全样板用于减少 AE2 自动化中重复编码、整理和维护成百上
 - 等待更少，优先选择有空闲设备的路线。
 
 聚合样板默认优先级为 `-1`，因此玩家手动编码、优先级为 `0` 的普通样板始终优先。方块界面保存全局默认偏好，下单界面则允许临时覆盖并实时重新计算。默认情况下副产物只能随主产物生产，不能单独触发一整套昂贵配方；只有主动开启**副产物可独立下单**后，副产物才与主产物拥有相同的下单资格。
+
+使用默认偏好时，天枢会先看整单需要多少材料，把指定原料留给只能用它的位置。允许替换的槽位可以混用多种库存。路线都能完成时，优先用现货，少做中间产物。条件相近时先用普通原版材料，同类材料再选库存多的。比如做石英纤维时，普通玻璃够用，就会留下仓库里的特殊玻璃。生成的工具回收配方可以用库存工具换金属粒，不会专门造工具拿去烧。
 
 默认开启的**循环增殖**资格开关会识别 `A + D → 2A` 这类直接增殖回路：先保留一个真实的 `A` 作为启动种子，再按每次净增加 `1A` 计算执行次数，直到满足后续步骤。没有启动种子或回路没有正增殖时会安全地判定不可行；也可以在路由器中全局关闭，或在单次下单时临时关闭。
 

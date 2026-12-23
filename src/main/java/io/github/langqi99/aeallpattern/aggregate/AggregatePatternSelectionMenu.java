@@ -49,6 +49,8 @@ public final class AggregatePatternSelectionMenu extends AbstractContainerMenu {
     private int totalEntryCount;
     private int selectedEntryCount;
     private int optionFlags;
+    private AggregatePatternLibrary.Entry observedCatalog;
+    private int totalEnabled;
 
     /** Client-side summary of one child pattern inside the aggregate. */
     public record Entry(String patternId, List<GenericStack> inputs, List<GenericStack> outputs) {
@@ -168,9 +170,12 @@ public final class AggregatePatternSelectionMenu extends AbstractContainerMenu {
         if (ref == null) {
             return;
         }
-        List<AggregateRecipe> recipes = AggregatePatternLibrary.get(player.server)
-                .recipes(player.server, ref.libraryId())
-                .orElseGet(List::of);
+        var library = AggregatePatternLibrary.get(player.server);
+        observedCatalog = library.find(ref.libraryId()).orElse(null);
+        List<AggregateRecipe> recipes = library.recipes(player.server, ref.libraryId()).orElseGet(List::of);
+        selection = library.selectionFor(player.server, ref.libraryId(), recipes,
+                stack.getOrDefault(ModDataComponents.AGGREGATE_PATTERN_SELECTION.get(),
+                        AggregatePatternSelection.ALL_ENABLED));
         // Search runs over the complete recipe list with no cap: the user wants to search
         // every stored pattern, not just the initially synced subset.
         List<AggregateRecipe> filteredRecipes = AggregatePatternSearch.filterRecipes(
@@ -190,6 +195,9 @@ public final class AggregatePatternSelectionMenu extends AbstractContainerMenu {
         this.selectedEntryCount = (int) filteredRecipes.stream()
                 .filter(recipe -> selection.isEnabled(recipe.patternId()))
                 .count();
+        totalEnabled = filteredView
+                ? (int) recipes.stream().filter(recipe -> selection.isEnabled(recipe.patternId())).count()
+                : selectedEntryCount;
         int chunkCount = Math.max(1, (filtered.size() + AggregateSearchResultPayload.MAX_ENTRIES_PER_PAGE - 1)
                 / AggregateSearchResultPayload.MAX_ENTRIES_PER_PAGE);
         for (int chunkIndex = 0; chunkIndex < chunkCount; chunkIndex++) {
@@ -242,6 +250,14 @@ public final class AggregatePatternSelectionMenu extends AbstractContainerMenu {
             return clickClientEntry(id);
         }
 
+        ItemStack stack = stack();
+        if (!isSelectable(stack)) return false;
+        if (observedCatalog != null && player instanceof ServerPlayer owner) {
+            var ref = stack.get(ModDataComponents.AGGREGATE_PATTERN.get());
+            if (ref == null || AggregatePatternLibrary.get(owner.server).find(ref.libraryId())
+                    .filter(observedCatalog::equals).isEmpty()) return false;
+        }
+        int before = selectedEntryCount;
         AggregatePatternSelection updated;
         if (id == SELECT_ALL) {
             updated = filteredView
@@ -269,19 +285,14 @@ public final class AggregatePatternSelectionMenu extends AbstractContainerMenu {
             selectedEntryCount = Math.clamp(selectedEntryCount + (enabled ? 1 : -1), 0, totalEntryCount);
         }
 
-        ItemStack stack = stack();
-        if (!isSelectable(stack)) {
-            return false;
+        if (observedCatalog != null) {
+            totalEnabled += selectedEntryCount - before;
+            if (!updated.ids().isEmpty()) {
+                updated = new AggregatePatternSelection(updated.inverted(), updated.ids(),
+                        observedCatalog.contentHash(), totalEnabled);
+            }
         }
-        AggregatePatternRef ref = stack.get(ModDataComponents.AGGREGATE_PATTERN.get());
-        if (ref != null && player instanceof ServerPlayer serverPlayer) {
-            List<String> currentPatternIds = AggregatePatternLibrary.get(serverPlayer.server)
-                    .recipes(serverPlayer.server, ref.libraryId())
-                    .orElseGet(List::of).stream()
-                    .map(AggregateRecipe::patternId)
-                    .toList();
-            updated = updated.reconciled(currentPatternIds);
-        }
+        // Only explicit select-all / deselect-all changes the default for future recipes.
         if (updated.isAllEnabled()) {
             stack.remove(ModDataComponents.AGGREGATE_PATTERN_SELECTION.get());
         } else {

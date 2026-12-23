@@ -8,7 +8,10 @@ import io.github.langqi99.aeallpattern.compat.mekanism.RotaryCondensentratorSupp
 import java.util.ArrayDeque;
 import java.util.Collection;
 import java.util.Deque;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.UUID;
 import net.minecraft.client.Minecraft;
 import net.neoforged.fml.ModList;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
@@ -17,6 +20,9 @@ import net.neoforged.neoforge.client.event.ClientTickEvent;
 public final class AggregateStartupRefreshService {
     private static final int VIEWER_SETTLE_TICKS = 100;
     private static final Deque<AggregateMetadataView.Entry> QUEUE = new ArrayDeque<>();
+    private static final Map<UUID, CatalogRefreshCheck> CHECKS = new HashMap<>();
+    private static long generation = -1;
+    private static int resumeTick;
     private static int connectedTicks;
     private static boolean initialized;
     private static long metadataRevisionAtReset;
@@ -31,7 +37,11 @@ public final class AggregateStartupRefreshService {
         if (minecraft.level == null || minecraft.player == null || minecraft.getConnection() == null) {
             return;
         }
-        if (++connectedTicks < VIEWER_SETTLE_TICKS
+        if (generation != AggregateMetadataView.generation()) {
+            clearQueue();
+            generation = AggregateMetadataView.generation();
+        }
+        if (++connectedTicks < Math.max(VIEWER_SETTLE_TICKS, resumeTick)
                 || AggregateMetadataView.revision() <= metadataRevisionAtReset
                 || AeAllPatternJeiPlugin.runtime().isEmpty()) {
             return;
@@ -72,6 +82,9 @@ public final class AggregateStartupRefreshService {
         }
 
         AggregateMetadataView.Entry entry = QUEUE.peekFirst();
+        // Both viewers can finish synchronously (e.g. if a machine was removed).
+        awaitingMetadataRevision = AggregateMetadataView.revision();
+        acknowledgementTicks = 0;
         boolean started;
         if (useEmi) {
             started = EmiAggregateScanner.refresh(entry);
@@ -86,9 +99,33 @@ public final class AggregateStartupRefreshService {
         }
         if (started) {
             QUEUE.removeFirst();
-            awaitingMetadataRevision = AggregateMetadataView.revision();
-            acknowledgementTicks = 0;
+        } else {
+            awaitingMetadataRevision = -1;
         }
+    }
+
+    /** Called only on the client thread, before sending any pages to the server. */
+    static boolean acceptSnapshot(UUID id, int size, String fingerprint, boolean complete) {
+        var entry = AggregateMetadataView.find(id).orElse(null);
+        if (entry == null || !entry.startupRefreshRequired()) {
+            awaitingMetadataRevision = -1;
+            return false;
+        }
+        var check = CHECKS.computeIfAbsent(id, ignored -> new CatalogRefreshCheck());
+        var decision = check.observe(entry.recipeCount(), size, fingerprint, complete);
+        if (decision == CatalogRefreshCheck.Decision.ACCEPT) {
+            CHECKS.remove(id);
+            return true;
+        }
+        awaitingMetadataRevision = -1;
+        if (decision == CatalogRefreshCheck.Decision.RETRY) {
+            QUEUE.addLast(entry);
+            resumeTick = connectedTicks + VIEWER_SETTLE_TICKS;
+        } else {
+            CHECKS.remove(id);
+            AeAllPattern.LOGGER.warn("Keeping catalog {} after incomplete or inconsistent scans", id);
+        }
+        return false;
     }
 
     static List<AggregateMetadataView.Entry> entriesNeedingRefresh(
@@ -104,10 +141,17 @@ public final class AggregateStartupRefreshService {
     }
 
     public static void reset() {
+        clearQueue();
+        metadataRevisionAtReset = AggregateMetadataView.revision();
+        generation = -1;
+    }
+
+    private static void clearQueue() {
         QUEUE.clear();
+        CHECKS.clear();
+        resumeTick = 0;
         connectedTicks = 0;
         initialized = false;
-        metadataRevisionAtReset = AggregateMetadataView.revision();
         awaitingMetadataRevision = -1;
         acknowledgementTicks = 0;
     }

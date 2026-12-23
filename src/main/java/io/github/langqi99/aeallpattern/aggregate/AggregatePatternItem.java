@@ -39,19 +39,11 @@ public final class AggregatePatternItem extends Item {
         if (ref == null) {
             return;
         }
-        List<AggregateRecipe> recipes = AggregatePatternLibrary.get(player.server)
-                .recipes(player.server, ref.libraryId())
-                .orElseGet(List::of);
-        final AggregatePatternSelection finalSelection = stack
-                .getOrDefault(ModDataComponents.AGGREGATE_PATTERN_SELECTION.get(),
-                        AggregatePatternSelection.ALL_ENABLED)
-                .reconciled(recipes.stream().map(AggregateRecipe::patternId).toList());
-        if (finalSelection.isAllEnabled()) {
-            stack.remove(ModDataComponents.AGGREGATE_PATTERN_SELECTION.get());
-        } else {
-            stack.set(ModDataComponents.AGGREGATE_PATTERN_SELECTION.get(), finalSelection);
-        }
-        player.getInventory().setChanged();
+        var library = AggregatePatternLibrary.get(player.server);
+        var recipes = library.recipes(player.server, ref.libraryId()).orElseGet(List::of);
+        final AggregatePatternSelection finalSelection = library.selectionFor(player.server, ref.libraryId(), recipes,
+                stack.getOrDefault(ModDataComponents.AGGREGATE_PATTERN_SELECTION.get(),
+                        AggregatePatternSelection.ALL_ENABLED));
         player.openMenu(
                 new SimpleMenuProvider(
                         (id, inventory, ignored) -> new AggregatePatternSelectionMenu(
@@ -121,7 +113,8 @@ public final class AggregatePatternItem extends Item {
                     "tooltip.aeallpattern.aggregate_pattern.count", entry.recipeCount())
                     .withStyle(ChatFormatting.GRAY));
             int total = entry.recipeCount();
-            int enabled = enabledCount(stack.get(ModDataComponents.AGGREGATE_PATTERN_SELECTION.get()), total);
+            var selection = stack.get(ModDataComponents.AGGREGATE_PATTERN_SELECTION.get());
+            int enabled = selection == null ? -1 : selection.countFor(entry.contentHash(), total);
             if (enabled >= 0) {
                 tooltip.add(Component.translatable(
                         "tooltip.aeallpattern.aggregate_pattern.selected_count", enabled, total)
@@ -140,19 +133,5 @@ public final class AggregatePatternItem extends Item {
     @Override
     public boolean isFoil(ItemStack stack) {
         return stack.has(ModDataComponents.AGGREGATE_PATTERN.get()) || super.isFoil(stack);
-    }
-
-    /** Returns the enabled pattern count, or -1 when it cannot be derived from the item alone. */
-    private static int enabledCount(AggregatePatternSelection selection, int total) {
-        if (selection == null) {
-            return -1;
-        }
-        if (selection.isAllEnabled()) {
-            return total;
-        }
-        if (selection.inverted()) {
-            return Math.min(selection.ids().size(), total);
-        }
-        return Math.max(0, total - selection.ids().size());
     }
 }

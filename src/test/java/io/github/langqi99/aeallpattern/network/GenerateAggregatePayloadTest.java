@@ -17,17 +17,17 @@ class GenerateAggregatePayloadTest {
     void emptyCatalogIsValidOnlyForAnExistingLibraryRefresh() {
         assertDoesNotThrow(() -> new GenerateAggregatePayload(
                 UUID.randomUUID(), BlockPos.ZERO, CATALYST, "block.test",
-                UUID.randomUUID(), 0, 1, 0, List.of()));
+                UUID.randomUUID(), 0, 1, 0, List.of(), 1L));
 
         assertThrows(IllegalArgumentException.class, () -> new GenerateAggregatePayload(
                 UUID.randomUUID(), BlockPos.ZERO, CATALYST, "block.test",
-                null, 0, 1, 0, List.of()));
+                null, 0, 1, 0, List.of(), 1L));
     }
 
     @Test
     void emptyRefreshCannotPretendToBeOnePageOfANonEmptyCatalog() {
         assertThrows(IllegalArgumentException.class, () -> new GenerateAggregatePayload(
                 UUID.randomUUID(), BlockPos.ZERO, CATALYST, "block.test",
-                UUID.randomUUID(), 0, 1, 1, List.of()));
+                UUID.randomUUID(), 0, 1, 1, List.of(), 1L));
     }
 }

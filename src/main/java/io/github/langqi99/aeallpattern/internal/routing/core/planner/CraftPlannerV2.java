@@ -284,8 +284,12 @@ public final class CraftPlannerV2<K> {
     public static <K> PlanningResult<K> planDetailed(
             CraftGraph<K> graph, K target, long amount, CraftingRoutePolicy routePolicy) {
         int reachableWork = reachableWorkEstimate(graph, target);
-        return planDetailed(
-                graph, target, amount, DEFAULT_VISIT_CAP,
+        var result = planDetailed(graph, target, amount, DEFAULT_VISIT_CAP,
+                scaledSearchWorkBudget(reachableWork), reachableWork, routePolicy);
+        // A recycling recipe has no authority to manufacture its own feedstock. Retry at
+        // most once, on the same inventory snapshot, without inferred recovery routes.
+        if (!graph.recyclesNewItems(result.plan())) return result;
+        return planDetailed(graph.withoutRecovery(), target, amount, DEFAULT_VISIT_CAP,
                 scaledSearchWorkBudget(reachableWork), reachableWork, routePolicy);
     }
 
@@ -1765,7 +1769,7 @@ public final class CraftPlannerV2<K> {
                 capacityScore(pattern);
             }
             ordered = groupedCapacityOrder(
-                    ordered, this::capacityScore, this::preexistingStockCapacity);
+                    ordered, this::capacityScore, this::preexistingStockCapacity, 1, Map.of());
             capacityOrderByOutput.put(entry.getKey(), List.copyOf(ordered));
         }
     }
@@ -2089,7 +2093,7 @@ public final class CraftPlannerV2<K> {
         List<CraftPattern<K>> ordered = groupedCapacityOrder(
                 ps,
                 pattern -> capRemainingVia(pattern, need),
-                pattern -> preexistingStockRemainingCapacity(pattern, need));
+                pattern -> preexistingStockRemainingCapacity(pattern, need), d, need);
 
         for (CraftPattern<K> r : ordered) {
             if (d <= 0) {
@@ -2200,7 +2204,8 @@ public final class CraftPlannerV2<K> {
     private List<CraftPattern<K>> groupedCapacityOrder(
             List<CraftPattern<K>> patterns,
             ToLongFunction<CraftPattern<K>> totalCapacity,
-            ToLongFunction<CraftPattern<K>> directStockCapacity) {
+            ToLongFunction<CraftPattern<K>> directStockCapacity,
+            long demand, Map<K, Long> reserved) {
         if (patterns.size() < 2) {
             return patterns;
         }
@@ -2222,9 +2227,23 @@ public final class CraftPlannerV2<K> {
             group.add(pattern);
         }
 
+        Map<CraftPattern<K>, OrderCost> costs = new IdentityHashMap<>();
+        if (routePolicy != null && routePolicy.automaticOrder() && patterns.stream().anyMatch(
+                p -> p.source() instanceof RoutingPatternMetadata metadata && metadata.isAggregatePattern())) {
+            Map<K, Map<Long, Long>> estimates = new HashMap<>();
+            for (var pattern : patterns) {
+                // A lower-priority fallback must not reorder two handwritten recipes.
+                if (routePolicy.aggregatePriority() != 0 && routePriority(pattern) == 0) continue;
+                costs.put(pattern, orderCost(pattern, demand, reserved, totalCapacity.applyAsLong(pattern), estimates));
+            }
+        }
         for (List<CraftPattern<K>> group : groups) {
             if (group.size() > 1) {
                 group.sort((left, right) -> {
+                    if (costs.containsKey(left)) {
+                        int byOrder = costs.get(left).compareTo(costs.get(right));
+                        if (byOrder != 0) return byOrder;
+                    }
                     int byStock = Long.compare(
                             directStockCapacity.applyAsLong(right),
                             directStockCapacity.applyAsLong(left));
@@ -2237,7 +2256,7 @@ public final class CraftPlannerV2<K> {
             }
         }
         groups.sort((left, right) -> compareRouteGroups(
-                left, right, totalCapacity, directStockCapacity));
+                left, right, totalCapacity, costs));
 
         List<CraftPattern<K>> ordered = new ArrayList<>(patterns.size());
         for (List<CraftPattern<K>> group : groups) {
@@ -2256,12 +2275,71 @@ public final class CraftPlannerV2<K> {
         return best;
     }
 
+    /**
+     * Rank work needed for this order before spare factory capacity. Treat each repeated
+     * ingredient as a draw from the same snapshot. Only the existing planner may commit it.
+     * Upstream work is a bounded estimate; feasibility, split orders and repairs remain exact
+     * within the normal search budget.
+     */
+    private OrderCost orderCost(CraftPattern<K> pattern, long demand, Map<K, Long> reserved, long capacity,
+            Map<K, Map<Long, Long>> estimates) {
+        long batches = Sat.ceilDiv(demand, pattern.outputAmount());
+        Map<K, Long> required = new HashMap<>();
+        for (var in : pattern.inputs()) required.merge(in.key(), in.unitsFor(batches), Sat::add);
+        long steps = batches;
+        int worst = 0;
+        long penalty = 0;
+        boolean ready = true;
+        for (var entry : required.entrySet()) {
+            K key = entry.getKey();
+            int rank = graph.materialRank(key);
+            worst = Math.max(worst, rank);
+            penalty = Sat.add(penalty, Sat.mul(rank, entry.getValue()));
+            long missing = entry.getValue() - Math.max(0L, graph.stock(key) - reserved.getOrDefault(key, 0L));
+            if (missing <= 0) continue;
+            ready = false;
+            long work = estimates.computeIfAbsent(key, ignored -> new HashMap<>())
+                    .computeIfAbsent(missing, count -> upstreamWork(key, count));
+            steps = Sat.add(steps, work);
+        }
+        return new OrderCost(capacity == 0 ? 3 : ready ? 0 : capacity >= demand ? 1 : 2,
+                graph.recovery(pattern), steps, worst, penalty);
+    }
+
+    private long upstreamWork(K key, long missing) {
+        long work = Sat.SAT;
+        long partialWork = Sat.SAT;
+        for (var source : patternsByOutput.getOrDefault(key, List.of())) {
+            long capacity = capacityScore(source);
+            if (capacity == 0) continue;
+            long firings = Sat.ceilDiv(missing, source.outputAmount());
+            int depth = preexistingStockCapacity(source) >= missing ? 1 : routeDepth.getOrDefault(source, 1);
+            long cost = Sat.mul(firings, depth);
+            if (capacity >= missing) work = Math.min(work, cost);
+            else partialWork = Math.min(partialWork, cost);
+            if (work == 1) break;
+        }
+        return work < Sat.SAT ? work : partialWork;
+    }
+
+    private record OrderCost(int supply, boolean recycling, long work, int material, long penalty)
+            implements Comparable<OrderCost> {
+        @Override public int compareTo(OrderCost other) {
+            int c = Boolean.compare(recycling, other.recycling);
+            if (c == 0) c = Integer.compare(supply, other.supply);
+            if (c == 0) c = Long.compare(work, other.work);
+            if (c == 0) c = Integer.compare(material, other.material);
+            if (c == 0) c = Long.compare(penalty, other.penalty);
+            return c;
+        }
+    }
+
     /** Lower means the left real recipe is preferred. Fuzzy variants remain grouped by source. */
     private int compareRouteGroups(
             List<CraftPattern<K>> left,
             List<CraftPattern<K>> right,
             ToLongFunction<CraftPattern<K>> totalCapacity,
-            ToLongFunction<CraftPattern<K>> directStockCapacity) {
+            Map<CraftPattern<K>, OrderCost> costs) {
         CraftPattern<K> a = left.getFirst();
         CraftPattern<K> b = right.getFirst();
         long capacityA = maxCapacity(left, totalCapacity);
@@ -2276,6 +2354,10 @@ public final class CraftPlannerV2<K> {
         int byAggregatePriority = Integer.compare(routePriority(b), routePriority(a));
         if (byAggregatePriority != 0) {
             return byAggregatePriority;
+        }
+        if (costs.containsKey(a)) {
+            int byOrder = costs.get(a).compareTo(costs.get(b));
+            if (byOrder != 0) return byOrder;
         }
         for (int position = 0; position < CraftingRoutePolicy.CRITERION_COUNT; position++) {
             int comparison = switch (routePolicy.criterionAt(position)) {

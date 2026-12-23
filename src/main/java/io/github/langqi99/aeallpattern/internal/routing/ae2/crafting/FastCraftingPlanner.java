@@ -20,6 +20,8 @@ import appeng.crafting.inv.ChildCraftingSimulationState;
 import appeng.crafting.inv.CraftingSimulationState;
 import appeng.me.service.CraftingService;
 
+import io.github.langqi99.aeallpattern.aggregate.MaterialPreference;
+import io.github.langqi99.aeallpattern.internal.routing.core.planner.StockAssignment;
 import io.github.langqi99.aeallpattern.internal.routing.core.planner.BoundedCombinations;
 import io.github.langqi99.aeallpattern.internal.routing.core.planner.AmplifyingCycleCompiler;
 import io.github.langqi99.aeallpattern.internal.routing.core.planner.CraftGraph;
@@ -205,7 +207,7 @@ public final class FastCraftingPlanner {
         while (true) {
             graphBuild = new GraphBuild();
             Set<Item> conflicts = buildGraph(
-                    craftingService, snapshot, reusableSeedSnapshot, level, output,
+                    craftingService, snapshot, reusableSeedSnapshot, level, output, amount,
                     graphBuild.builder, graphBuild.multiplePaths, graphBuild.durability,
                     graphBuild.patternSources, graphBuild.emittable, conservativeDurabilityItems,
                     reservedStock, effectivePolicy, graphBuild.secondaryRoutes);
@@ -256,8 +258,19 @@ public final class FastCraftingPlanner {
                 plan.usedReusableStock()); // partial + missing
     }
 
+    private static boolean isEquipmentRecovery(CraftPattern<AEKey> pattern) {
+        if (!(pattern.source() instanceof RoutingPatternMetadata metadata)
+                || !metadata.isAggregatePattern() || pattern.inputs().size() != 1
+                || !(pattern.output() instanceof AEItemKey output)
+                || !output.getId().getPath().endsWith("_nugget")) return false;
+        var in = pattern.inputs().getFirst();
+        return !in.returned() && in.remainder() == null && in.key() instanceof AEItemKey item
+                && item.toStack().isDamageableItem();
+    }
+
     private static final class GraphBuild {
-        private final CraftGraph.Builder<AEKey> builder = CraftGraph.builder();
+        private final CraftGraph.Builder<AEKey> builder = CraftGraph.<AEKey>builder()
+                .materialRules(MaterialPreference::rank, FastCraftingPlanner::isEquipmentRecovery);
         private final boolean[] multiplePaths = {false};
         private final Map<AEKey, DurabilityChain<AEKey>> durability = new HashMap<>();
         private final Map<AEKey, Set<IPatternDetails>> patternSources = new HashMap<>();
@@ -303,7 +316,7 @@ public final class FastCraftingPlanner {
                                       ChildCraftingSimulationState snapshot,
                                       ChildCraftingSimulationState reusableSeedSnapshot,
                                       Level level,
-                                      AEKey root,
+                                      AEKey root, long requested,
                                       CraftGraph.Builder<AEKey> builder,
                                       boolean[] multiplePaths,
                                       Map<AEKey, DurabilityChain<AEKey>> durability,
@@ -318,6 +331,7 @@ public final class FastCraftingPlanner {
         // Memoized "how much is already in the network" per key (SIMULATE probe), used to rank fuzzy
         // substitutes most-available-first so the bounded keep-best-32 picks the cheapest routes.
         Map<AEKey, Long> availability = new HashMap<>();
+        Map<AEKey, Boolean> hasSource = new HashMap<>();
         // Unit-system bookkeeping. A durability chain prices its links in USES (carrier pool); every
         // other node is priced in whole ITEMS. The same physical stock must never be counted under
         // both systems (or under two incompatible chains), so we track:
@@ -410,6 +424,9 @@ public final class FastCraftingPlanner {
                 // Per-slot acceptable concrete options for the hard-fuzzy (OR) expansion.
                 IPatternDetails.IInput[] inputs = details.getInputs();
                 List<List<SlotChoice>> slotOptions = new ArrayList<>(inputs.length);
+                boolean automaticMaterials = routePolicy != null && routePolicy.automaticOrder()
+                        && details instanceof RoutingPatternMetadata metadata && metadata.isAggregatePattern();
+                List<List<CraftInput<AEKey>>> stockSlots = new ArrayList<>(inputs.length);
                 long combos = 1;
                 boolean patternUnsatisfiable = false;
                 for (IPatternDetails.IInput in : inputs) {
@@ -492,14 +509,36 @@ public final class FastCraftingPlanner {
                     // (lowest rank-sum), so the cheapest/in-stock routes survive instead of the recipe
                     // being dropped wholesale.
                     if (opts.size() > 1) {
+                        opts = new ArrayList<>(new LinkedHashSet<>(opts));
                         for (CraftInput<AEKey> o : opts) {
                             availability.computeIfAbsent(o.key(),
                                     k -> usableStock(snapshot, k, reservedStock));
                         }
-                        opts.sort((a, b) -> compareSubstituteAvailability(
-                                availability.get(a.key()), availability.get(b.key()),
-                                routePolicy == null ? 0 : routePolicy.stockSurplusPreference()));
+                        boolean largeTag = automaticMaterials && opts.size() > FUZZY_NONCYCLE_STEPS;
+                        if (largeTag) {
+                            for (var candidate : opts) {
+                                if (availability.get(candidate.key()) == 0) {
+                                    hasSource.computeIfAbsent(candidate.key(), k ->
+                                            craftingService.canEmitFor(k) || !craftingService.getCraftingFor(k).isEmpty());
+                                }
+                            }
+                        }
+                        opts.sort((a, b) -> {
+                            long left = availability.get(a.key());
+                            long right = availability.get(b.key());
+                            if (largeTag && left == 0 && right == 0) {
+                                int bySource = Boolean.compare(hasSource.get(b.key()), hasSource.get(a.key()));
+                                if (bySource != 0) return bySource;
+                            }
+                            if (automaticMaterials && (left > 0) == (right > 0)) {
+                                int byMaterial = Integer.compare(MaterialPreference.rank(a.key()), MaterialPreference.rank(b.key()));
+                                if (byMaterial != 0) return byMaterial;
+                            }
+                            return compareSubstituteAvailability(left, right,
+                                    routePolicy == null ? 0 : routePolicy.stockSurplusPreference());
+                        });
                     }
+                    stockSlots.add(opts);
                     List<SlotChoice> choices = expandSlotChoices(
                             opts, in.getMultiplier(), availability,
                             routePolicy == null ? 0 : routePolicy.stockSurplusPreference());
@@ -517,6 +556,17 @@ public final class FastCraftingPlanner {
                 }
                 // For a craftable durability tool, one firing makes one full tool = n uses.
                 long outAmount = Sat.mul(routedOutputAmount, outputScale);
+                if (combos > 1 && stockSlots.size() == inputs.length) {
+                    long[] units = new long[inputs.length];
+                    for (int i = 0; i < inputs.length; i++) {
+                        units[i] = Math.max(1, inputs[i].getMultiplier());
+                        for (var candidate : stockSlots.get(i)) {
+                            availability.computeIfAbsent(candidate.key(), k -> usableStock(snapshot, k, reservedStock));
+                        }
+                    }
+                    long runs = key.equals(root) ? Sat.ceilDiv(requested, outAmount) : 1;
+                    prioritizeStockFit(stockSlots, units, availability, runs, slotOptions);
+                }
                 // Keep the best (lowest rank-sum) up to FUZZY_NONCYCLE_STEPS combinations; when the
                 // product is within budget this emits all of them, otherwise it greedily keeps the front.
                 ProviderAvailability providers = providerAvailability(craftingService, details);
@@ -876,6 +926,18 @@ public final class FastCraftingPlanner {
             for (SlotChoice selected : selectedSlots) {
                 coreInputs.addAll(selected.inputs());
             }
+            // Two fuzzy slots can settle on the same exact key. Count their combined cost
+            // before estimating route capacity, without merging catalysts or container returns.
+            if (selectedSlots.size() > 1 && source instanceof RoutingPatternMetadata metadata
+                    && metadata.isAggregatePattern() && coreInputs.stream().noneMatch(
+                            i -> i.returned() || i.remainder() != null)) {
+                Map<AEKey, Long> totals = new LinkedHashMap<>();
+                for (var input : coreInputs) totals.merge(input.key(), input.amount(), Sat::add);
+                if (totals.size() < coreInputs.size()) {
+                    coreInputs.clear();
+                    totals.forEach((k, amount) -> coreInputs.add(CraftInput.of(k, amount)));
+                }
+            }
             // A container option (consume full, return empty) contributes its leftover as a byproduct of
             // THIS combination, so we copy the shared byproduct list and append per-chosen-option leftovers.
             List<CraftOutput<AEKey>> combo = byproducts;
@@ -943,6 +1005,46 @@ public final class FastCraftingPlanner {
 
     private record ProviderAvailability(int idle, int total) {
         private static final ProviderAvailability UNKNOWN = new ProviderAvailability(-1, -1);
+    }
+
+    // Prefix a jointly feasible assignment, including combinations outside the normal 64-choice
+    // prefix. This only reorders candidates; the graph still accounts for every consumed unit.
+    private static void prioritizeStockFit(List<List<CraftInput<AEKey>>> slots, long[] units,
+            Map<AEKey, Long> available, long runs, List<List<SlotChoice>> choices) {
+        var fit = StockAssignment.fit(slots, units, available, runs);
+        if (fit.isEmpty() && runs > 1 && slots.size() == 1) {
+            // A grouped ingredient can fit the entire order without a uniform split. For
+            // example, 5 + 4 + 3 can cover two batches of six as (5 + 1) and (3 + 3).
+            Map<AEKey, Long> left = new HashMap<>();
+            for (var option : slots.getFirst()) left.put(option.key(), available.get(option.key()));
+            var preferred = new LinkedHashSet<SlotChoice>();
+            for (int step = 0; step < 8 && runs > 0; step++) {
+                var next = StockAssignment.fit(slots, units, left, 1);
+                if (next.isEmpty()) break;
+                SlotChoice choice = new SlotChoice(next.orElseThrow().getFirst());
+                preferred.add(choice);
+                long count = Math.min(runs, immediatelySupportedFirings(choice, left));
+                if (count == 0) break;
+                for (var input : choice.inputs()) {
+                    left.put(input.key(), left.get(input.key()) - count * input.amount());
+                }
+                runs -= count;
+            }
+            preferred.addAll(choices.getFirst());
+            choices.set(0, List.copyOf(preferred));
+            return;
+        }
+        if (fit.isEmpty() && runs > 1) fit = StockAssignment.fit(slots, units, available, 1);
+        if (fit.isEmpty()) return;
+        var assigned = fit.orElseThrow();
+        for (int i = 0; i < assigned.size(); i++) {
+            SlotChoice first = new SlotChoice(assigned.get(i));
+            if (first.equals(choices.get(i).getFirst())) continue;
+            var ordered = new ArrayList<>(choices.get(i));
+            ordered.remove(first);
+            ordered.add(0, first);
+            choices.set(i, ordered);
+        }
     }
 
     /** One concrete integer allocation of a fuzzy slot across its accepted substitutes. */

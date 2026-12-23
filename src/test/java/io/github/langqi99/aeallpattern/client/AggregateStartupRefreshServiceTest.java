@@ -28,4 +28,27 @@ class AggregateStartupRefreshServiceTest {
                 UUID.randomUUID(), CATALYST, "block.test", hash, 3,
                 hash, 3, 0, batchCount, batchCount == 1 ? 3 : 6, required);
     }
+
+    @Test
+    void smallerCatalogNeedsTwoIdenticalCompleteScans() {
+        var check = new CatalogRefreshCheck();
+        assertEquals(CatalogRefreshCheck.Decision.RETRY, check.observe(300, 200, "partial", true));
+        assertEquals(CatalogRefreshCheck.Decision.RETRY, check.observe(300, 200, "different", true));
+        assertEquals(CatalogRefreshCheck.Decision.ACCEPT, check.observe(300, 200, "different", true));
+        var emptied = new CatalogRefreshCheck();
+        assertEquals(CatalogRefreshCheck.Decision.RETRY, emptied.observe(300, 0, "empty", true));
+        assertEquals(CatalogRefreshCheck.Decision.ACCEPT, emptied.observe(300, 0, "empty", true));
+    }
+
+    @Test
+    void abandonedScanCannotEraseACatalogAndRecoveryDoesNotRequireAnotherLogin() {
+        var check = new CatalogRefreshCheck();
+        assertEquals(CatalogRefreshCheck.Decision.RETRY, check.observe(300, 200, "", false));
+        assertEquals(CatalogRefreshCheck.Decision.ACCEPT, check.observe(300, 300, "", true));
+        var failures = new CatalogRefreshCheck();
+        for (int i = 0; i < 2; i++) {
+            assertEquals(CatalogRefreshCheck.Decision.RETRY, failures.observe(300, 0, "", false));
+        }
+        assertEquals(CatalogRefreshCheck.Decision.KEEP_PREVIOUS, failures.observe(300, 0, "", false));
+    }
 }

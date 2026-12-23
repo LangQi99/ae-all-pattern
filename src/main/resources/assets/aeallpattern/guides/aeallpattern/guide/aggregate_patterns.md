@@ -21,6 +21,8 @@ Crafting-table patterns use a Molecular Assembler. Processing patterns still nee
 
 Hold an Aggregate Pattern and right-click to open its management panel. Use the tabs to select recipes and edit encoding settings. Inputs are ingredients consumed or required by the recipe; outputs are the products returned. Searching filters the catalog, not the machine's physical inventory. Search defaults to **Outputs**; choose **Inputs** to find recipes that use an ingredient, or **All** to match either side. Select All and Deselect All apply to the current search results across every page.
 
+New patterns include new recipes automatically. Use **Deselect All** with an empty search to switch to an allow list. Each item remembers its own exceptions even if recipes disappear for a while. An ingredient change keeps the old selection when the recipe type, registry ID and output items identify a single match.
+
 Large catalogs are stored in the server library and transferred in bounded pages. Keep the world/server data when moving a save, not just the pattern item. Back up the world before updating the mod. Recipe selections belong to each physical pattern.
 
 Disabling a recipe removes it from the published catalog. Encoding options such as removing fluids, chemicals or catalysts can make patterns unsuitable for the real machine: enable them only when your automation supplies those requirements separately.

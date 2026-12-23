@@ -27,6 +27,12 @@ public record CraftingRoutePolicy(
     public static final CraftingRoutePolicy DEFAULT =
             new CraftingRoutePolicy(-1, true, -1, 1, 1, true, DEFAULT_PREFERENCE_ORDER, false, true);
 
+    /** Explicit routing tweaks keep their literal ordering. */
+    public boolean automaticOrder() {
+        return preferenceOrder == DEFAULT_PREFERENCE_ORDER && pathPreference == -1
+                && stockSurplusPreference == 1 && yieldPreference == 1 && preferFast;
+    }
+
     public static final int MIN_PRIORITY = -32;
     public static final int MAX_PRIORITY = 32;
 

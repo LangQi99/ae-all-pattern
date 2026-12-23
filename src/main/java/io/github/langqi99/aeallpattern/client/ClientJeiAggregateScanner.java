@@ -6,6 +6,7 @@ import appeng.core.definitions.AEBlocks;
 import io.github.langqi99.aeallpattern.AeAllPattern;
 import io.github.langqi99.aeallpattern.aggregate.AggregatePatternData;
 import io.github.langqi99.aeallpattern.aggregate.AggregateInputSlot;
+import io.github.langqi99.aeallpattern.aggregate.MaterialPreference;
 import io.github.langqi99.aeallpattern.aggregate.AggregatePatternKind;
 import io.github.langqi99.aeallpattern.aggregate.AggregatePatternLibrary;
 import io.github.langqi99.aeallpattern.aggregate.AggregateMetadataView;
@@ -98,7 +99,11 @@ public final class ClientJeiAggregateScanner {
             BlockPos machinePos,
             ResourceLocation catalystId,
             String machineKey,
-            UUID replacementLibraryId) {
+            UUID replacementLibraryId,
+            long generation) {
+        ScanTarget(BlockPos pos, ResourceLocation catalyst, String name, UUID id) {
+            this(pos, catalyst, name, id, AggregateMetadataView.generation());
+        }
     }
 
     /** A rotary click whose scan is paused until the server reports the machine's direction. */
@@ -292,7 +297,7 @@ public final class ClientJeiAggregateScanner {
         }
         if (categories.isEmpty()) {
             if (target.replacementLibraryId() != null) {
-                uploadRefresh(List.of(), target);
+                incompleteRefresh(target.replacementLibraryId(), target.generation());
             } else if (notifyPlayer) {
                 show("message.aeallpattern.generator.no_jei_recipes");
             }
@@ -307,7 +312,7 @@ public final class ClientJeiAggregateScanner {
         if (category == null || !allowsCategory(
                 BuiltInRegistries.ITEM.getKey(catalyst.getItem()), category.getRecipeType().getUid())) {
             if (target.replacementLibraryId() != null) {
-                uploadRefresh(List.of(), target);
+                incompleteRefresh(target.replacementLibraryId(), target.generation());
             } else if (notifyPlayer) {
                 show("message.aeallpattern.generator.no_jei_recipes");
             }
@@ -410,6 +415,7 @@ public final class ClientJeiAggregateScanner {
             Set<String> seen = new HashSet<>();
             int index = 0;
             boolean truncated = false;
+            boolean failed = false;
             int[] lastNotify = {0};
             try {
                 if (kind == AggregatePatternKind.CRAFTING) {
@@ -444,13 +450,19 @@ public final class ClientJeiAggregateScanner {
                     }
                 }
             } catch (RuntimeException error) {
+                failed = true;
                 io.github.langqi99.aeallpattern.AeAllPattern.LOGGER.debug(
                         "vanilla recipe scan aborted after {} recipes", index, error);
             }
+            final boolean aborted = failed;
             final boolean wasTruncated = truncated;
             final List<AggregateRecipe> frozen = List.copyOf(result);
             net.minecraft.client.Minecraft.getInstance().execute(() -> {
                 vanillaScanRunning = false;
+                if (aborted || (wasTruncated && target.replacementLibraryId() != null)) {
+                    incompleteRefresh(target.replacementLibraryId(), target.generation());
+                    return;
+                }
                 if (wasTruncated && notifyPlayer) {
                     show("message.aeallpattern.generator.truncated",
                             String.valueOf(recipeLimit), String.valueOf(frozen.size()));
@@ -560,7 +572,13 @@ public final class ClientJeiAggregateScanner {
     /** Expands an ingredient into de-duplicated stacks, capped at the slot alternative limit. */
     private static List<GenericStack> ingredientCandidates(Ingredient ingredient) {
         LinkedHashMap<String, GenericStack> unique = new LinkedHashMap<>();
-        for (ItemStack stack : ingredient.getItems()) {
+        ItemStack[] candidates = ingredient.getItems();
+        if (candidates.length > AggregateInputSlot.configuredAlternativeLimit()) {
+            candidates = candidates.clone();
+            java.util.Arrays.sort(candidates, Comparator.comparingInt(stack -> stack == null || stack.isEmpty()
+                    ? Integer.MAX_VALUE : MaterialPreference.rank(BuiltInRegistries.ITEM.getKey(stack.getItem()))));
+        }
+        for (ItemStack stack : candidates) {
             if (stack == null || stack.isEmpty()) {
                 continue;
             }
@@ -578,27 +596,42 @@ public final class ClientJeiAggregateScanner {
 
     /** Shared paged upload for both the JEI job and the vanilla worker path. */
     public static void upload(
-            List<AggregateRecipe> recipes, BlockPos pos, String machineKey, ResourceLocation catalystId) {
-        upload(recipes, new ScanTarget(pos, catalystId, machineKey, null));
+            List<AggregateRecipe> recipes, BlockPos pos, String machineKey, ResourceLocation catalystId, long generation) {
+        upload(recipes, new ScanTarget(pos, catalystId, machineKey, null, generation));
     }
 
     public static void uploadRefresh(List<AggregateRecipe> recipes, AggregateMetadataView.Entry entry) {
-        uploadRefresh(recipes, entry.libraryId(), entry.catalystId(), entry.machineTranslationKey());
+        uploadRefresh(recipes, entry.libraryId(), entry.catalystId(), entry.machineTranslationKey(),
+                AggregateMetadataView.generation());
     }
 
     public static void uploadRefresh(
             List<AggregateRecipe> recipes,
             UUID libraryId,
             ResourceLocation catalystId,
-            String machineKey) {
-        uploadRefresh(recipes, new ScanTarget(BlockPos.ZERO, catalystId, machineKey, libraryId));
+            String machineKey, long generation) {
+        uploadRefresh(recipes, new ScanTarget(BlockPos.ZERO, catalystId, machineKey, libraryId, generation));
     }
 
     private static void uploadRefresh(List<AggregateRecipe> recipes, ScanTarget target) {
         upload(recipes, target);
     }
 
+    public static void incompleteRefresh(UUID id, long generation) {
+        if (id != null && generation == AggregateMetadataView.generation()) {
+            AggregateStartupRefreshService.acceptSnapshot(id, 0, "", false);
+        }
+    }
+
     private static void upload(List<AggregateRecipe> recipes, ScanTarget target) {
+        if (target.generation() != AggregateMetadataView.generation()) return;
+        UUID id = target.replacementLibraryId();
+        if (id != null) {
+            int oldSize = AggregateMetadataView.find(id).map(AggregateMetadataView.Entry::recipeCount).orElse(0);
+            String hash = recipes.size() < oldSize ? AggregatePatternLibrary.contentHash(recipes) : "";
+            if (!AggregateStartupRefreshService.acceptSnapshot(id, recipes.size(), hash,
+                    recipes.size() <= AggregatePatternData.configuredRecipeLimit())) return;
+        }
         if (recipes.isEmpty() && target.replacementLibraryId() == null) {
             show("message.aeallpattern.generator.no_item_recipes");
             return;
@@ -622,7 +655,7 @@ public final class ClientJeiAggregateScanner {
             PacketDistributor.sendToServer(new GenerateAggregatePayload(
                     uploadId, target.machinePos(), target.catalystId(), target.machineKey(),
                     target.replacementLibraryId(), pageIndex, pages.size(),
-                    selected.size(), pages.get(pageIndex)));
+                    selected.size(), pages.get(pageIndex), target.generation()));
         }
     }
 
@@ -664,6 +697,7 @@ public final class ClientJeiAggregateScanner {
         private final Set<String> seen = new HashSet<>();
         private int index;
         private int lastProgressShown;
+        private boolean failed;
 
         @SuppressWarnings("rawtypes")
         private ScanJob(
@@ -695,6 +729,7 @@ public final class ClientJeiAggregateScanner {
                 try {
                     scanOne(categoryRecipes.get(index), index);
                 } catch (RuntimeException error) {
+                    failed = true;
                     // One malformed recipe must never stall the whole scan.
                     io.github.langqi99.aeallpattern.AeAllPattern.LOGGER.debug(
                             "JEI scan skipped recipe at index {}", index, error);
@@ -714,6 +749,12 @@ public final class ClientJeiAggregateScanner {
         }
 
         private void finish() {
+            if (target.replacementLibraryId() != null && (index < categoryRecipes.size()
+                    || (failed && destination.size() < AggregateMetadataView.find(target.replacementLibraryId())
+                            .map(AggregateMetadataView.Entry::recipeCount).orElse(0)))) {
+                incompleteRefresh(target.replacementLibraryId(), target.generation());
+                return;
+            }
             if (notifyPlayer && index < categoryRecipes.size()) {
                 show("message.aeallpattern.generator.truncated",
                         String.valueOf(recipeLimit), String.valueOf(destination.size()));
@@ -1038,7 +1079,8 @@ public final class ClientJeiAggregateScanner {
                 .map(ClientJeiAggregateScanner::toGenericStack)
                 .flatMap(Optional::stream)
                 .filter(stack -> stack.what() != null && stack.amount() > 0)
-                .sorted(Comparator.comparing(ClientJeiAggregateScanner::normalize))
+                .sorted(Comparator.comparingInt(MaterialPreference::stackRank)
+                        .thenComparing(ClientJeiAggregateScanner::normalize))
                 .limit(AggregateInputSlot.configuredAlternativeLimit())
                 .forEach(stack -> unique.putIfAbsent(normalize(stack), stack));
         if (unique.isEmpty()) {

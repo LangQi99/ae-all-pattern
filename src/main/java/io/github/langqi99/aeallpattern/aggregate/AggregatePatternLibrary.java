@@ -37,6 +37,22 @@ public final class AggregatePatternLibrary extends SavedData {
 
     private final Map<UUID, Entry> entries = new LinkedHashMap<>();
 
+    private final Map<UUID, CatalogSelectionHistory> histories = new LinkedHashMap<>();
+
+    /** Resolve aliases for this view only. Reading a partial catalog must never rewrite an item. */
+    public AggregatePatternSelection selectionFor(MinecraftServer server, UUID id, List<AggregateRecipe> recipes,
+            AggregatePatternSelection selection) {
+        var history = histories.get(id);
+        return history == null ? selection : history.resolve(server.registryAccess(), recipes, selection);
+    }
+
+    private void rememberChange(MinecraftServer server, Entry entry, String hash, List<AggregateRecipe> updated) {
+        if (entry == null || entry.contentHash().equals(hash)) return;
+        UUID id = entry.libraryId();
+        recipes(server, id).ifPresent(before -> histories.computeIfAbsent(id, ignored -> new CatalogSelectionHistory())
+                .replace(server.registryAccess(), before, updated));
+    }
+
     public static AggregatePatternLibrary get(MinecraftServer server) {
         return server.overworld().getDataStorage().computeIfAbsent(FACTORY, INDEX_NAME);
     }
@@ -73,6 +89,7 @@ public final class AggregatePatternLibrary extends SavedData {
                         && candidate.batchCount() == 1)
                 .findFirst().orElse(null);
         UUID id = entry == null ? UUID.randomUUID() : entry.libraryId();
+        rememberChange(server, entry, hash, recipes);
         int pageCount = Math.ceilDiv(recipes.size(), PAGE_SIZE);
         var storage = server.overworld().getDataStorage();
         for (int pageIndex = 0; pageIndex < pageCount; pageIndex++) {
@@ -103,6 +120,7 @@ public final class AggregatePatternLibrary extends SavedData {
             throw new IllegalArgumentException("invalid aggregate library recipe count: " + recipes.size());
         }
         String hash = contentHash(recipes);
+        rememberChange(server, existing, hash, recipes);
         int pageCount = Math.ceilDiv(recipes.size(), PAGE_SIZE);
         var storage = server.overworld().getDataStorage();
         for (int pageIndex = 0; pageIndex < pageCount; pageIndex++) {
@@ -164,6 +182,8 @@ public final class AggregatePatternLibrary extends SavedData {
             raw.putInt("BatchIndex", entry.batchIndex());
             raw.putInt("BatchCount", entry.batchCount());
             raw.putInt("TotalRecipeCount", entry.totalRecipeCount());
+            var history = histories.get(entry.libraryId());
+            if (history != null) history.save(raw);
             list.add(raw);
         });
         tag.put("Entries", list);
@@ -191,6 +211,9 @@ public final class AggregatePatternLibrary extends SavedData {
                         // Older saves have no variant; they only ever held one catalog per machine.
                         raw.contains("Variant", Tag.TAG_STRING) ? raw.getString("Variant") : "");
                 library.entries.put(entry.libraryId(), entry);
+                if (raw.contains("SelectionHistory", Tag.TAG_COMPOUND)) {
+                    library.histories.put(entry.libraryId(), CatalogSelectionHistory.load(raw));
+                }
             } catch (RuntimeException error) {
                 AeAllPattern.LOGGER.warn("Skipping unreadable aggregate library entry", error);
             }

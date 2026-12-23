@@ -42,6 +42,9 @@ public record AggregateInputSlot(
 
     public AggregateInputSlot {
         alternatives = copyAndValidate(alternatives);
+        if (alternatives.size() > 1 && alternatives.stream().allMatch(stack -> stack.what() instanceof AEItemKey)) {
+            alternatives = alternatives.stream().sorted(Comparator.comparingInt(MaterialPreference::stackRank)).toList();
+        }
         if (itemTag.isPresent() && !(alternatives.getFirst().what() instanceof AEItemKey)) {
             throw new IllegalArgumentException("only item inputs can reference an item tag");
         }
@@ -87,7 +90,9 @@ public record AggregateInputSlot(
         LinkedHashMap<Object, GenericStack> resolved = new LinkedHashMap<>();
         tag.orElseThrow().stream()
                 .map(Holder::value)
-                .sorted(Comparator.comparing(item -> Objects.requireNonNull(registry.getKey(item)).toString()))
+                .sorted(Comparator.<net.minecraft.world.item.Item>comparingInt(
+                        item -> MaterialPreference.rank(Objects.requireNonNull(registry.getKey(item))))
+                        .thenComparing(item -> Objects.requireNonNull(registry.getKey(item)).toString()))
                 .limit(configuredAlternativeLimit())
                 .forEach(item -> {
                     GenericStack stack = new GenericStack(AEItemKey.of(item), amount);

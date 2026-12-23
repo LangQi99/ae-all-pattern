@@ -47,6 +47,7 @@ public final class AeAllPattern {
         NeoForge.EVENT_BUS.addListener(AggregateProviderRefreshService::onDatapackSync);
         NeoForge.EVENT_BUS.addListener(BindingSyncService::onPlayerLoggedIn);
         NeoForge.EVENT_BUS.addListener(BindingSyncService::onPlayerChangedDimension);
+        NeoForge.EVENT_BUS.addListener(AggregateMetadataSyncService::onDatapackSync);
         NeoForge.EVENT_BUS.addListener(AggregateMetadataSyncService::onPlayerLoggedIn);
         NeoForge.EVENT_BUS.addListener(AggregateMetadataSyncService::onPlayerChangedDimension);
         NeoForge.EVENT_BUS.addListener(ModCommands::register);

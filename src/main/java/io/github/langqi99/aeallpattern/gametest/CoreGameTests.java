@@ -40,6 +40,9 @@ import io.github.langqi99.aeallpattern.aggregate.AggregatePatternSelectionMenu;
 import io.github.langqi99.aeallpattern.aggregate.AggregatePatternSearch;
 import io.github.langqi99.aeallpattern.aggregate.AggregateRecipe;
 import io.github.langqi99.aeallpattern.aggregate.AggregateSearchMode;
+import io.github.langqi99.aeallpattern.network.AggregateGenerationService;
+import io.github.langqi99.aeallpattern.network.AggregateMetadataPayload;
+import io.github.langqi99.aeallpattern.network.GenerateAggregatePayload;
 import io.github.langqi99.aeallpattern.network.AggregateSearchPayload;
 import io.github.langqi99.aeallpattern.AeAllPattern;
 import io.github.langqi99.aeallpattern.binding.BindingSavedData;
@@ -1235,11 +1238,18 @@ public final class CoreGameTests {
                     (PatternProviderBlockEntity) level.getBlockEntity(RESTART_PROVIDER_POS),
                     "restart seed provider was not created");
             AggregateRecipe recipe = restartPersistenceRecipe();
-            AggregatePatternRef ref = AggregatePatternLibrary.get(level.getServer()).put(
-                    level.getServer(), RESTART_MACHINE_ID,
-                    "block.aeallpattern.restart_persistence_machine", List.of(recipe));
+            var library = AggregatePatternLibrary.get(level.getServer());
+            var disabled = libraryRefreshRecipe("restart-disabled", Items.GOLD_INGOT);
+            var edited = new AggregateRecipe("restart-edited", disabled.recipeId(),
+                    List.of(stack(Items.GOLD_NUGGET, 9)), disabled.outputs(), 1);
+            AggregatePatternRef ref = library.put(level.getServer(), RESTART_MACHINE_ID,
+                    "block.aeallpattern.restart_persistence_machine", List.of(recipe, disabled));
+            library.replace(level.getServer(), ref.libraryId(), RESTART_MACHINE_ID,
+                    "block.aeallpattern.restart_persistence_machine", List.of(recipe, edited));
             ItemStack aggregate = new ItemStack(ModItems.AGGREGATE_PATTERN.get());
             aggregate.set(ModDataComponents.AGGREGATE_PATTERN.get(), ref);
+            aggregate.set(ModDataComponents.AGGREGATE_PATTERN_SELECTION.get(),
+                    new AggregatePatternSelection(false, List.of(disabled.patternId())));
             provider.getLogic().getPatternInv().setItemDirect(0, aggregate);
             provider.getLogic().updatePatterns();
             provider.setChanged();
@@ -1247,6 +1257,8 @@ public final class CoreGameTests {
             helper.assertTrue(Objects.requireNonNull(provider.getMainNode().getGrid())
                             .getCraftingService().isCraftable(AEItemKey.of(Items.DIAMOND)),
                     "restart seed did not publish the aggregate child pattern");
+            helper.assertValueEqual(provider.getLogic().getAvailablePatterns().size(), 1,
+                    "disabled recipe appeared before restart");
             AeAllPattern.LOGGER.info("PERSISTENCE_RESTART_SEED_PASSED");
             helper.succeed();
         });
@@ -1272,7 +1284,13 @@ public final class CoreGameTests {
                             .orElseThrow(() -> new AssertionError(
                                     "aggregate recipe library was not restored after reopening the save"))
                             .size(),
-                    1, "restored aggregate recipe count changed");
+                    2, "restored aggregate recipe count changed");
+            helper.assertValueEqual(aggregate.get(ModDataComponents.AGGREGATE_PATTERN_SELECTION.get()),
+                    new AggregatePatternSelection(false, List.of("restart-disabled")),
+                    "saved selection changed while the machine was offline");
+            helper.assertFalse(Objects.requireNonNull(provider.getMainNode().getGrid())
+                            .getCraftingService().isCraftable(AEItemKey.of(Items.GOLD_INGOT)),
+                    "edited recipe reappeared after restart");
 
             helper.assertValueEqual(provider.getLogic().getAvailablePatterns().size(), 1,
                     "restored provider did not republish the aggregate child pattern");
@@ -2112,7 +2130,7 @@ public final class CoreGameTests {
     }
 
     @GameTest(template = "empty", timeoutTicks = 80)
-    public static void catalogRefreshReconcilesDisabledIdsOnPhysicalPattern(GameTestHelper helper) {
+    public static void catalogRefreshKeepsDormantDisabledIdsOnPhysicalPattern(GameTestHelper helper) {
         var server = helper.getLevel().getServer();
         var library = AggregatePatternLibrary.get(server);
         var catalyst = BuiltInRegistries.BLOCK.getKey(Blocks.LOOM);
@@ -2134,8 +2152,15 @@ public final class CoreGameTests {
 
         helper.assertValueEqual(AggregatePatternExpander.expand(aggregate, helper.getLevel()).size(), 3,
                 "new recipes did not inherit the selected-majority policy");
-        helper.assertFalse(aggregate.has(ModDataComponents.AGGREGATE_PATTERN_SELECTION.get()),
-                "deleted recipe ids were not removed from the physical aggregate item");
+        var stored = aggregate.get(ModDataComponents.AGGREGATE_PATTERN_SELECTION.get());
+        helper.assertTrue(stored != null && !stored.inverted()
+                        && stored.ids().equals(List.of("delete-b", "already-deleted")),
+                "viewing a partial catalog erased disabled recipes");
+        library.replace(server, ref.libraryId(), catalyst, Blocks.LOOM.getDescriptionId(), List.of(
+                libraryRefreshRecipe("delete-b", Items.GOLD_INGOT),
+                libraryRefreshRecipe("add-d", Items.DIAMOND)));
+        helper.assertValueEqual(AggregatePatternExpander.expand(aggregate, helper.getLevel()).size(), 1,
+                "returning disabled recipe was silently re-enabled");
         helper.succeed();
     }
 
@@ -2163,8 +2188,247 @@ public final class CoreGameTests {
         helper.assertValueEqual(AggregatePatternExpander.expand(aggregate, helper.getLevel()).size(), 1,
                 "new recipes unexpectedly became selected for an enabled-only aggregate");
         var stored = aggregate.get(ModDataComponents.AGGREGATE_PATTERN_SELECTION.get());
-        helper.assertTrue(stored != null && stored.inverted() && stored.ids().equals(List.of("keep-a")),
-                "physical aggregate did not persist the compact enabled-only recipe id set");
+        helper.assertTrue(stored != null && stored.inverted() && stored.ids().equals(List.of("keep-a", "already-deleted")),
+                "viewing the catalog erased a dormant allow-list entry");
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 80)
+    public static void selectionsFollowUnambiguousInputChangesOnly(GameTestHelper helper) {
+        var server = helper.getLevel().getServer();
+        var library = AggregatePatternLibrary.get(server);
+        var machine = ResourceLocation.fromNamespaceAndPath(AeAllPattern.MOD_ID, "selection_migration");
+        var original = libraryRefreshRecipe("old-glass", Items.GLASS);
+        var ref = library.put(server, machine, "test.selection", List.of(original));
+        var aggregate = new ItemStack(ModItems.AGGREGATE_PATTERN.get());
+        aggregate.set(ModDataComponents.AGGREGATE_PATTERN.get(), ref);
+        var enabledOnly = aggregate.copy();
+        var disabled = new AggregatePatternSelection(false, List.of("old-glass"));
+        aggregate.set(ModDataComponents.AGGREGATE_PATTERN_SELECTION.get(), disabled);
+        enabledOnly.set(ModDataComponents.AGGREGATE_PATTERN_SELECTION.get(),
+                new AggregatePatternSelection(true, List.of("old-glass")));
+        library.replace(server, ref.libraryId(), machine, "test.selection", List.of());
+        AggregatePatternExpander.expand(aggregate, helper.getLevel());
+        var edited = new AggregateRecipe("new-glass", original.recipeId(),
+                List.of(stack(Items.SAND, 1)), List.of(stack(Items.GLASS, 2)), 1);
+        var another = new AggregateRecipe("another-glass", original.recipeId(),
+                List.of(stack(Items.RED_SAND, 1)), List.of(stack(Items.GLASS, 2)), 1);
+        var different = new AggregateRecipe("different", original.recipeId(),
+                List.of(stack(Items.RED_SAND, 1)), List.of(stack(Items.BRICK, 1)), 1);
+        library.replace(server, ref.libraryId(), machine, "test.selection", List.of(edited, different));
+        for (var copy : List.of(aggregate, enabledOnly)) {
+            var results = AggregatePatternExpander.expand(copy, helper.getLevel());
+            helper.assertValueEqual(results.size(), 1, "lost per-item selection after an ingredient edit");
+            helper.assertValueEqual(results.getFirst().getPrimaryOutput().what(),
+                    AEItemKey.of(copy == aggregate ? Items.BRICK : Items.GLASS), "wrong output inherited selection");
+        }
+        library.replace(server, ref.libraryId(), machine, "test.selection", List.of(edited, another));
+        helper.assertTrue(AggregatePatternExpander.expand(enabledOnly, helper.getLevel()).isEmpty(),
+                "ambiguous replacements inherited an allow-list entry");
+        helper.assertValueEqual(aggregate.get(ModDataComponents.AGGREGATE_PATTERN_SELECTION.get()), disabled,
+                "read-only expansion changed the item component");
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 160)
+    public static void routerUsesPlainGlassBeforeSpecialGlass(GameTestHelper helper) {
+        withPoweredRouter(helper, router -> {
+            var slot = new AggregateInputSlot(List.of(stack(Items.BLACK_STAINED_GLASS, 6),
+                    stack(Items.GLASS, 6)), java.util.Optional.empty());
+            helper.assertValueEqual(slot.primary().what(), AEItemKey.of(Items.GLASS), "unsafe default glass");
+            var recipe = new AggregateRecipe("glass-choice", ResourceLocation.parse("aeallpattern:glass_choice"),
+                    AggregatePatternKind.PROCESSING, List.of(slot.primary()), List.of(slot),
+                    List.of(stack(Items.GLASS_PANE, 16)), 1);
+            var details = AggregatePatternExpander.expandRecipe(recipe, AggregatePatternOptions.DEFAULT,
+                    helper.getLevel(), "glass-choice");
+            var service = getService(List.of(details), router,
+                    Map.of(AEItemKey.of(Items.GLASS), 6L, AEItemKey.of(Items.BLACK_STAINED_GLASS), 600L));
+            awaitPlan(helper, beginCalculation(service, helper, requester(router),
+                    AEItemKey.of(Items.GLASS_PANE), 16, CraftingRoutePolicy.DEFAULT), plan -> {
+                helper.assertTrue(plan.missingItems().isEmpty(), "ready glass was not considered");
+                helper.assertValueEqual(plan.usedItems().get(AEItemKey.of(Items.GLASS)), 6L,
+                        "large surplus of special glass beat sufficient plain glass");
+                helper.succeed();
+            }, 0);
+        });
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 160)
+    public static void routerFindsSplitBeyondFuzzyBudget(GameTestHelper helper) {
+        withPoweredRouter(helper, router -> {
+            var options = java.util.stream.Stream.of(Items.GLASS, Items.TINTED_GLASS, Items.IRON_INGOT,
+                    Items.COPPER_INGOT, Items.GOLD_INGOT, Items.REDSTONE, Items.STICK, Items.SAND,
+                    Items.GREEN_STAINED_GLASS, Items.RED_STAINED_GLASS, Items.COBBLESTONE, Items.STONE,
+                    Items.QUARTZ, Items.AMETHYST_SHARD, Items.BRICK, Items.CLAY_BALL, Items.DIAMOND,
+                    Items.EMERALD, Items.OAK_PLANKS, Items.BIRCH_PLANKS, Items.GLOWSTONE_DUST)
+                    .map(item -> stack(item, 6)).toList();
+            var slot = new AggregateInputSlot(options, java.util.Optional.empty());
+            var recipe = new AggregateRecipe("glass-mix", ResourceLocation.parse("aeallpattern:glass_mix"),
+                    AggregatePatternKind.PROCESSING, List.of(slot.primary()), List.of(slot),
+                    List.of(stack(Items.GLASS_PANE, 16)), 1);
+            var details = AggregatePatternExpander.expandRecipe(recipe, AggregatePatternOptions.DEFAULT,
+                    helper.getLevel(), "glass-mix");
+            var service = getService(List.of(details), router,
+                    Map.of(AEItemKey.of(Items.GLASS), 3L, AEItemKey.of(Items.TINTED_GLASS), 3L));
+            awaitPlan(helper, beginCalculation(service, helper, requester(router),
+                    AEItemKey.of(Items.GLASS_PANE), 16, CraftingRoutePolicy.DEFAULT), plan -> {
+                helper.assertTrue(plan.missingItems().isEmpty(), "missed stock-only 3 + 3 split");
+                helper.assertValueEqual(plan.usedItems().get(AEItemKey.of(Items.GLASS)), 3L, "wrong glass debit");
+                helper.assertValueEqual(plan.usedItems().get(AEItemKey.of(Items.TINTED_GLASS)), 3L, "wrong split");
+                helper.succeed();
+            }, 0);
+        });
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 160)
+    public static void nativeQuartzFiberUsesOrdinaryGlass(GameTestHelper helper) {
+        withPoweredRouter(helper, router -> {
+            var id = ResourceLocation.parse("ae2:network/parts/quartz_fiber_part");
+            var level = helper.getLevel();
+            var source = level.getRecipeManager().byKey(id).orElseThrow().value();
+            var dust = BuiltInRegistries.ITEM.get(ResourceLocation.parse("ae2:certus_quartz_dust"));
+            var special = BuiltInRegistries.ITEM.get(ResourceLocation.parse("ae2:quartz_glass"));
+            var output = Objects.requireNonNull(GenericStack.fromItemStack(source.getResultItem(level.registryAccess())));
+            var inputs = source.getIngredients().stream().filter(i -> !i.isEmpty())
+                    .map(i -> new AggregateInputSlot(java.util.Arrays.stream(i.getItems())
+                            .map(GenericStack::fromItemStack).toList(), java.util.Optional.empty())).toList();
+            var recipe = new AggregateRecipe("fiber", id, AggregatePatternKind.CRAFTING,
+                    inputs.stream().map(AggregateInputSlot::primary).toList(), inputs, List.of(output), 1);
+            var details = AggregatePatternExpander.expandRecipe(recipe, AggregatePatternOptions.DEFAULT, level, "fiber");
+            var service = getService(List.of(details), router, Map.of(AEItemKey.of(Items.GLASS), 6L,
+                    AEItemKey.of(special), 600L, AEItemKey.of(dust), 3L));
+            awaitPlan(helper, beginCalculation(service, helper, requester(router), output.what(), output.amount(),
+                    CraftingRoutePolicy.DEFAULT), plan -> {
+                helper.assertTrue(plan.missingItems().isEmpty(), "quartz fiber unexpectedly missing inputs");
+                helper.assertValueEqual(plan.usedItems().get(AEItemKey.of(Items.GLASS)), 6L, "wasted special glass");
+                helper.assertValueEqual(plan.usedItems().get(AEItemKey.of(dust)), 3L, "wrong dust consumption");
+                helper.assertValueEqual(plan.usedItems().get(AEItemKey.of(special)), 0L, "spent quartz glass");
+                AeAllPattern.LOGGER.info("Quartz fiber GameTest passed with {} glass choices",
+                        inputs.getFirst().alternatives().size());
+                helper.succeed();
+            }, 0);
+        });
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 160)
+    public static void recoveryNeverManufacturesPickaxes(GameTestHelper helper) {
+        withPoweredRouter(helper, router -> {
+            var smelt = new AggregateRecipe("recovery", ResourceLocation.parse("aeallpattern:recovery"),
+                    List.of(stack(Items.IRON_PICKAXE, 1)), List.of(stack(Items.IRON_NUGGET, 1)), 1);
+            var details = AggregatePatternExpander.expandRecipe(smelt, AggregatePatternOptions.DEFAULT,
+                    helper.getLevel(), "recovery");
+            var craft = processingPattern(helper, List.of(stack(Items.IRON_INGOT, 3), stack(Items.STICK, 2)),
+                    List.of(stack(Items.IRON_PICKAXE, 1)));
+            var service = getService(List.of(details, craft), router,
+                    Map.of(AEItemKey.of(Items.IRON_PICKAXE), 1L, AEItemKey.of(Items.IRON_INGOT), 54L,
+                            AEItemKey.of(Items.STICK), 36L));
+            awaitPlan(helper, beginCalculation(service, helper, requester(router), AEItemKey.of(Items.IRON_NUGGET),
+                    9, CraftingRoutePolicy.DEFAULT), plan -> {
+                helper.assertTrue(plan.simulation() && !plan.missingItems().isEmpty(), "manufactured pickaxes for scrap");
+                helper.assertValueEqual(plan.usedItems().get(AEItemKey.of(Items.IRON_INGOT)), 0L, "lost ingots");
+                helper.assertFalse(plan.patternTimes().containsKey(craft), "planned tool crafting for recycling");
+                helper.succeed();
+            }, 0);
+        });
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 160)
+    public static void unevenMixedStocksCoverTwoFirings(GameTestHelper helper) {
+        withPoweredRouter(helper, router -> {
+            var options = BuiltInRegistries.ITEM.stream().filter(item -> item != Items.AIR
+                    && item != Items.GLASS_PANE && item != Items.GLASS && item != Items.TINTED_GLASS
+                    && item != Items.WHITE_STAINED_GLASS && !item.getDefaultInstance().isDamageableItem())
+                    .limit(70).map(item -> stack(item, 6)).collect(java.util.stream.Collectors.toCollection(ArrayList::new));
+            options.addAll(List.of(stack(Items.GLASS, 6), stack(Items.TINTED_GLASS, 6),
+                    stack(Items.WHITE_STAINED_GLASS, 6)));
+            var slot = new AggregateInputSlot(options, java.util.Optional.empty());
+            var recipe = new AggregateRecipe("uneven", ResourceLocation.parse("aeallpattern:uneven"),
+                    AggregatePatternKind.PROCESSING, List.of(slot.primary()), List.of(slot),
+                    List.of(stack(Items.GLASS_PANE, 16)), 1);
+            var details = AggregatePatternExpander.expandRecipe(recipe, AggregatePatternOptions.DEFAULT,
+                    helper.getLevel(), "uneven");
+            var service = getService(List.of(details), router, Map.of(AEItemKey.of(Items.GLASS), 5L,
+                    AEItemKey.of(Items.TINTED_GLASS), 4L, AEItemKey.of(Items.WHITE_STAINED_GLASS), 3L));
+            awaitPlan(helper, beginCalculation(service, helper, requester(router),
+                    AEItemKey.of(Items.GLASS_PANE), 32, CraftingRoutePolicy.DEFAULT), plan -> {
+                helper.assertTrue(plan.missingItems().isEmpty(), "could not allocate 5 + 4 + 3 over two runs");
+                helper.assertValueEqual(plan.usedItems().get(AEItemKey.of(Items.GLASS)), 5L, "wrong glass debit");
+                helper.assertValueEqual(plan.usedItems().get(AEItemKey.of(Items.TINTED_GLASS)), 4L, "wrong split");
+                helper.assertValueEqual(plan.usedItems().get(AEItemKey.of(Items.WHITE_STAINED_GLASS)), 3L,
+                        "failed to reserve the last material for the second batch");
+                helper.succeed();
+            }, 0);
+        });
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 160)
+    public static void largeTagRetainsItsOnlyCraftableMember(GameTestHelper helper) {
+        withPoweredRouter(helper, router -> {
+            var options = BuiltInRegistries.ITEM.stream().filter(item -> item != Items.AIR
+                    && item != Items.GLASS_PANE && item != Items.CLAY_BALL && item != Items.WHITE_STAINED_GLASS
+                    && !item.getDefaultInstance().isDamageableItem())
+                    .limit(80).map(item -> stack(item, 1)).collect(java.util.stream.Collectors.toCollection(ArrayList::new));
+            options.add(stack(Items.WHITE_STAINED_GLASS, 1));
+            var slot = new AggregateInputSlot(options, java.util.Optional.empty());
+            var recipe = new AggregateRecipe("long-tag", ResourceLocation.parse("aeallpattern:long_tag"),
+                    AggregatePatternKind.PROCESSING, List.of(slot.primary()), List.of(slot),
+                    List.of(stack(Items.GLASS_PANE, 1)), 1);
+            var details = AggregatePatternExpander.expandRecipe(recipe, AggregatePatternOptions.DEFAULT,
+                    helper.getLevel(), "long-tag");
+            var makeGlass = processingPattern(helper, List.of(stack(Items.CLAY_BALL, 1)),
+                    List.of(stack(Items.WHITE_STAINED_GLASS, 1)));
+            var service = getService(List.of(details, makeGlass), router, Map.of(AEItemKey.of(Items.CLAY_BALL), 1L));
+            awaitPlan(helper, beginCalculation(service, helper, requester(router),
+                    AEItemKey.of(Items.GLASS_PANE), 1, CraftingRoutePolicy.DEFAULT), plan -> {
+                helper.assertTrue(plan.missingItems().isEmpty(), "the only craftable tag member was pruned");
+                helper.assertValueEqual(plan.usedItems().get(AEItemKey.of(Items.CLAY_BALL)), 1L, "missed upstream craft");
+                helper.succeed();
+            }, 0);
+        });
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 80)
+    public static void catalogRefreshRejectsStaleIncompleteAndLateUploads(GameTestHelper helper) {
+        var level = helper.getLevel();
+        var server = level.getServer();
+        var player = net.neoforged.neoforge.common.util.FakePlayerFactory.get(level,
+                new com.mojang.authlib.GameProfile(UUID.randomUUID(), "aap-refresh"));
+        var library = AggregatePatternLibrary.get(server);
+        var machine = ResourceLocation.parse("aeallpattern:refresh_test_machine");
+        var before = List.of(libraryRefreshRecipe("old", Items.BRICK));
+        var ref = library.put(server, machine, "test.catalog", before);
+        var id = ref.libraryId();
+        long generation = RecipeIndexService.generation();
+        var uploadId = UUID.randomUUID();
+        var one = libraryRefreshRecipe("first", Items.GOLD_INGOT);
+        var two = libraryRefreshRecipe("second", Items.IRON_INGOT);
+        var first = new GenerateAggregatePayload(uploadId, BlockPos.ZERO, machine, "test.catalog",
+                id, 0, 2, 2, List.of(one), generation);
+        var buffer = new net.minecraft.network.RegistryFriendlyByteBuf(io.netty.buffer.Unpooled.buffer(),
+                level.registryAccess());
+        try {
+            var metadata = new AggregateMetadataPayload(List.of(), generation);
+            AggregateMetadataPayload.STREAM_CODEC.encode(buffer, metadata);
+            helper.assertValueEqual(AggregateMetadataPayload.STREAM_CODEC.decode(buffer), metadata, "lost generation");
+            GenerateAggregatePayload.STREAM_CODEC.encode(buffer, first);
+            helper.assertValueEqual(GenerateAggregatePayload.STREAM_CODEC.decode(buffer), first, "lost upload data");
+            var choice = new AggregatePatternSelection(false, List.of("first"), "a".repeat(64), 1);
+            AggregatePatternSelection.STREAM_CODEC.encode(buffer, choice);
+            helper.assertValueEqual(AggregatePatternSelection.STREAM_CODEC.decode(buffer), choice, "lost count hint");
+            helper.assertValueEqual(buffer.readableBytes(), 0, "trailing catalog bytes");
+        } finally {
+            buffer.release();
+        }
+        AggregateGenerationService.handle(new GenerateAggregatePayload(UUID.randomUUID(), BlockPos.ZERO, machine,
+                "test.catalog", id, 0, 1, 0, List.of(), generation - 1), player);
+        AggregateGenerationService.handle(first, player);
+        helper.assertValueEqual(library.recipes(server, id).orElseThrow(), before, "published a partial scan");
+        AggregateGenerationService.handle(new GenerateAggregatePayload(uploadId, BlockPos.ZERO, machine,
+                "test.catalog", id, 1, 2, 2, List.of(two), generation), player);
+        helper.assertValueEqual(library.recipes(server, id).orElseThrow(), List.of(one, two), "lost complete scan");
+        AggregateGenerationService.handle(new GenerateAggregatePayload(UUID.randomUUID(), BlockPos.ZERO, machine,
+                "test.catalog", id, 0, 1, 0, List.of(), generation), player);
+        helper.assertValueEqual(library.recipes(server, id).orElseThrow(), List.of(one, two), "late scan erased catalog");
         helper.succeed();
     }
 

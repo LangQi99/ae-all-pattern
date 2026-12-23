@@ -10,7 +10,7 @@ import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.resources.ResourceLocation;
 import org.jetbrains.annotations.NotNull;
 
-public record AggregateMetadataPayload(List<AggregateMetadataView.Entry> entries)
+public record AggregateMetadataPayload(List<AggregateMetadataView.Entry> entries, long generation)
         implements CustomPacketPayload {
     private static final int MAX_ENTRIES = 4096;
     public static final Type<AggregateMetadataPayload> TYPE = new Type<>(
@@ -31,6 +31,7 @@ public record AggregateMetadataPayload(List<AggregateMetadataView.Entry> entries
     }
 
     private static void encode(RegistryFriendlyByteBuf buffer, AggregateMetadataPayload payload) {
+        buffer.writeVarLong(payload.generation());
         buffer.writeVarInt(payload.entries().size());
         for (var entry : payload.entries()) {
             buffer.writeUUID(entry.libraryId());
@@ -49,6 +50,7 @@ public record AggregateMetadataPayload(List<AggregateMetadataView.Entry> entries
     }
 
     private static AggregateMetadataPayload decode(RegistryFriendlyByteBuf buffer) {
+        long generation = buffer.readVarLong();
         int count = buffer.readVarInt();
         if (count < 0 || count > MAX_ENTRIES) {
             throw new IllegalArgumentException("invalid aggregate metadata count: " + count);
@@ -61,6 +63,6 @@ public record AggregateMetadataPayload(List<AggregateMetadataView.Entry> entries
                     buffer.readVarInt(), buffer.readVarInt(), buffer.readVarInt(),
                     buffer.readUtf(64), buffer.readBoolean()));
         }
-        return new AggregateMetadataPayload(entries);
+        return new AggregateMetadataPayload(entries, generation);
     }
 }

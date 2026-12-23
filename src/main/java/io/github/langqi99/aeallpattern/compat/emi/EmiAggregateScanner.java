@@ -66,8 +66,9 @@ public final class EmiAggregateScanner {
         var connection = minecraft.getConnection();
         if (connection == null) { RUNNING.set(false); return true; }
         ResourceLocation catalystId = BuiltInRegistries.BLOCK.getKey(block);
+        long generation = AggregateMetadataView.generation();
         CompletableFuture.runAsync(() -> buildAndSend(machinePos, catalystId, block.getDescriptionId(), null,
-                candidates, connection.registryAccess(), connection.getConnectionType()))
+                candidates, connection.registryAccess(), connection.getConnectionType(), generation))
                 .whenComplete((ignored, error) -> RUNNING.set(false));
         return true;
     }
@@ -129,9 +130,10 @@ public final class EmiAggregateScanner {
                 return false;
             }
             var connection = minecraft.getConnection();
+            long generation = AggregateMetadataView.generation();
             CompletableFuture.runAsync(() -> buildAndSend(
                     BlockPos.ZERO, entry.catalystId(), entry.machineTranslationKey(), entry.libraryId(),
-                    candidates, connection.registryAccess(), connection.getConnectionType()))
+                    candidates, connection.registryAccess(), connection.getConnectionType(), generation))
                     .whenComplete((ignored, error) -> RUNNING.set(false));
             return true;
         } catch (RuntimeException error) {
@@ -143,7 +145,7 @@ public final class EmiAggregateScanner {
 
     private static void buildAndSend(
             BlockPos pos, ResourceLocation catalystId, String machineName, UUID replacementLibraryId,
-            List<EmiRecipe> candidates, RegistryAccess registries, ConnectionType connectionType) {
+            List<EmiRecipe> candidates, RegistryAccess registries, ConnectionType connectionType, long generation) {
         List<AggregateRecipe> recipes = new ArrayList<>();
         Set<String> ids = new HashSet<>();
         int rejected = 0;
@@ -151,7 +153,7 @@ public final class EmiAggregateScanner {
         RuntimeException firstError = null;
         for (EmiRecipe recipe : candidates) {
             try {
-                Optional<AggregateRecipe> converted = toAggregate(recipe, ids);
+                Optional<AggregateRecipe> converted = toAggregate(recipe, ids, registries);
                 if (converted.isEmpty()) {
                     rejected++;
                 } else if (canEncode(converted.orElseThrow(), registries, connectionType)) {
@@ -167,23 +169,30 @@ public final class EmiAggregateScanner {
         AeAllPattern.LOGGER.info(
                 "EMI aggregate scan {}: candidates={}, accepted={}, rejected={}, encodingFailed={}",
                 catalystId, candidates.size(), recipes.size(), rejected, encodingFailed, firstError);
+        if (replacementLibraryId != null && (firstError != null || encodingFailed > 0)
+                && recipes.size() < AggregateMetadataView.find(replacementLibraryId)
+                        .map(AggregateMetadataView.Entry::recipeCount).orElse(0)) {
+            Minecraft.getInstance().execute(() ->
+                    ClientJeiAggregateScanner.incompleteRefresh(replacementLibraryId, generation));
+            return;
+        }
         if (recipes.isEmpty()) {
             Minecraft.getInstance().execute(() -> {
                 if (replacementLibraryId == null) {
                     show("message.aeallpattern.generator.no_item_recipes");
                 } else {
                     ClientJeiAggregateScanner.uploadRefresh(
-                            List.of(), replacementLibraryId, catalystId, machineName);
+                            List.of(), replacementLibraryId, catalystId, machineName, generation);
                 }
             });
             return;
         }
         Minecraft.getInstance().execute(() -> {
             if (replacementLibraryId == null) {
-                ClientJeiAggregateScanner.upload(recipes, pos, machineName, catalystId);
+                ClientJeiAggregateScanner.upload(recipes, pos, machineName, catalystId, generation);
             } else {
                 ClientJeiAggregateScanner.uploadRefresh(
-                        recipes, replacementLibraryId, catalystId, machineName);
+                        recipes, replacementLibraryId, catalystId, machineName, generation);
             }
         });
     }
@@ -250,7 +259,7 @@ public final class EmiAggregateScanner {
                 && (machine.is(Blocks.CRAFTING_TABLE.asItem()) || isMolecularAssembler(machine));
     }
 
-    private static Optional<AggregateRecipe> toAggregate(EmiRecipe recipe, Set<String> ids) {
+    private static Optional<AggregateRecipe> toAggregate(EmiRecipe recipe, Set<String> ids, RegistryAccess registries) {
         List<EmiIngredient> recipeInputs = recipe.getInputs().stream()
                 .filter(ingredient -> !ingredient.isEmpty())
                 .toList();
@@ -285,7 +294,15 @@ public final class EmiAggregateScanner {
             }
             inputs = List.copyOf(marked);
         }
-        String patternId = patternId(recipe.getCategory().getId() + "/" + id);
+        // A viewer id alone cannot distinguish an edited recipe from its old contents.
+        String rawId = recipe.getCategory().getId() + "/" + id;
+        String signature = inputs.stream().map(slot -> slot.alternatives().stream()
+                        .map(stack -> GenericStack.writeTag(registries, stack).toString()).sorted().toList().toString())
+                .toList().toString();
+        String result = outputs.stream().map(stack -> GenericStack.writeTag(registries, stack).toString())
+                .toList().toString();
+        String patternId = patternId(rawId + "/" + new RecipeFingerprint("emi:" + kind(backing).serializedName(),
+                rawId, signature, result, 1).stableKey());
         if (!ids.add(patternId)) return Optional.empty();
         return Optional.of(new AggregateRecipe(patternId, id, kind(backing),
                 inputs.stream().map(AggregateInputSlot::primary).toList(), inputs, outputs,
@@ -311,9 +328,11 @@ public final class EmiAggregateScanner {
     }
 
     private static Optional<AggregateInputSlot> input(EmiIngredient ingredient, int limit) {
-        List<GenericStack> alternatives = ingredient.getEmiStacks().stream()
-                .map(s -> stack(s.copy().setAmount(ingredient.getAmount())))
-                .flatMap(Optional::stream).limit(limit).toList();
+        var stacks = ingredient.getEmiStacks();
+        var candidates = stacks.stream().map(s -> stack(s.copy().setAmount(ingredient.getAmount())))
+                .flatMap(Optional::stream);
+        if (stacks.size() > limit) candidates = candidates.sorted(Comparator.comparingInt(MaterialPreference::stackRank));
+        List<GenericStack> alternatives = candidates.limit(limit).toList();
         return alternatives.isEmpty() ? Optional.empty() : Optional.of(new AggregateInputSlot(alternatives, Optional.empty()));
     }
 

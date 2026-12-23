@@ -3,6 +3,7 @@ package io.github.langqi99.aeallpattern.network;
 import io.github.langqi99.aeallpattern.aggregate.AggregateMetadataView;
 import io.github.langqi99.aeallpattern.aggregate.AggregatePatternLibrary;
 import io.github.langqi99.aeallpattern.compat.mekanism.RotaryCondensentratorSupport;
+import io.github.langqi99.aeallpattern.recipe.RecipeIndexService;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
@@ -26,6 +27,10 @@ public final class AggregateMetadataSyncService {
         }
     }
 
+    public static void onDatapackSync(net.neoforged.neoforge.event.OnDatapackSyncEvent event) {
+        if (event.getPlayer() == null) sendToOnlinePlayers(event.getPlayerList().getServer());
+    }
+
     public static void send(ServerPlayer player) {
         var entries = AggregatePatternLibrary.get(Objects.requireNonNull(player.getServer())).entries().stream()
                 .map(entry -> new AggregateMetadataView.Entry(
@@ -41,7 +46,7 @@ public final class AggregateMetadataSyncService {
                                 && !RotaryCondensentratorSupport.isRotaryCondensentrator(entry.catalystId())
                                 && AggregateStartupRefreshState.isRequired(player.getServer(), entry.libraryId())))
                 .toList();
-        PacketDistributor.sendToPlayer(player, new AggregateMetadataPayload(entries));
+        PacketDistributor.sendToPlayer(player, new AggregateMetadataPayload(entries, RecipeIndexService.generation()));
     }
 
     public static void sendToOnlinePlayers(MinecraftServer server) {

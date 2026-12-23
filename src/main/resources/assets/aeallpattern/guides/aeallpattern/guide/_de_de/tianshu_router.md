@@ -19,6 +19,8 @@ Machbarkeit kommt immer zuerst. Andere Präferenzen können kürzere Abhängigke
 
 Aggregat-Muster haben standardmäßig Priorität -1, sodass manuell kodierte Muster mit Priorität 0 Vorrang haben.
 
+Mit den Standardeinstellungen prüft der Router zuerst die Vorräte für den gesamten Auftrag. Er reserviert knappe Zutaten für feste Eingaben und kombiniert zulässige Alternativen. Bei ähnlichem Aufwand bevorzugt er einfache Materialien wie normales Glas und danach den größeren Vorrat. Zum Einschmelzen in Metallklumpen verwendet er nur vorhandene Werkzeuge.
+
 ## Erweiterte Qualifikationen
 
 Unabhängige Nebenprodukt-Aufträge sind standardmäßig aus. Ihre Aktivierung kann ein teures Rezept starten, nur um eine sekundäre Ausgabe zu erhalten.

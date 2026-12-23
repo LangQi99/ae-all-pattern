@@ -23,7 +23,8 @@ public record GenerateAggregatePayload(
         int pageIndex,
         int pageCount,
         int totalRecipeCount,
-        List<AggregateRecipe> recipes) implements CustomPacketPayload {
+        List<AggregateRecipe> recipes,
+        long generation) implements CustomPacketPayload {
     public static final Type<GenerateAggregatePayload> TYPE = new Type<>(
             ResourceLocation.fromNamespaceAndPath(AeAllPattern.MOD_ID, "generate_aggregate"));
     public static final StreamCodec<RegistryFriendlyByteBuf, GenerateAggregatePayload> STREAM_CODEC = StreamCodec.of(
@@ -54,6 +55,7 @@ public record GenerateAggregatePayload(
     }
 
     private static void encode(RegistryFriendlyByteBuf buffer, GenerateAggregatePayload payload) {
+        buffer.writeVarLong(payload.generation());
         buffer.writeUUID(payload.uploadId());
         buffer.writeBlockPos(payload.machinePos());
         buffer.writeResourceLocation(payload.catalystId());
@@ -70,6 +72,7 @@ public record GenerateAggregatePayload(
     }
 
     private static GenerateAggregatePayload decode(RegistryFriendlyByteBuf buffer) {
+        long generation = buffer.readVarLong();
         UUID uploadId = buffer.readUUID();
         BlockPos pos = buffer.readBlockPos();
         ResourceLocation catalystId = buffer.readResourceLocation();
@@ -88,6 +91,6 @@ public record GenerateAggregatePayload(
         }
         return new GenerateAggregatePayload(
                 uploadId, pos, catalystId, machineKey, replacementLibraryId,
-                pageIndex, pageCount, total, recipes);
+                pageIndex, pageCount, total, recipes, generation);
     }
 }

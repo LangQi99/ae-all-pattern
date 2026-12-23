@@ -84,7 +84,7 @@ public final class AggregatePatternExpander {
 
     private record CacheKey(
             UUID libraryId, long recipeGeneration, String contentHash, int recipeCount,
-            int optionsFlags, int selectionHash) {
+            int optionsFlags, AggregatePatternSelection selection) {
     }
 
     /** Key for the per-child cache: the caller's virtual id prefix plus the recipe identity. */
@@ -156,28 +156,15 @@ public final class AggregatePatternExpander {
         AggregatePatternSelection selection =
                 aggregateStack.get(ModDataComponents.AGGREGATE_PATTERN_SELECTION.get());
         if (selection != null) {
-            AggregatePatternSelection reconciled = selection.reconciled(
-                    recipes.stream().map(AggregateRecipe::patternId).toList());
-            // Catalogs are refreshed independently of their physical item copies. Normalize
-            // the component on first real use as well as when the management menu opens, so
-            // deleted ids do not remain in provider inventories forever and the item always
-            // keeps the smaller of the enabled/disabled id sets.
-            if (!reconciled.equals(selection)) {
-                if (reconciled.isAllEnabled()) {
-                    aggregateStack.remove(ModDataComponents.AGGREGATE_PATTERN_SELECTION.get());
-                } else {
-                    aggregateStack.set(ModDataComponents.AGGREGATE_PATTERN_SELECTION.get(), reconciled);
-                }
-            }
-            selection = reconciled;
+            selection = AggregatePatternLibrary.get(server)
+                    .selectionFor(server, ref.libraryId(), recipes, selection);
         }
 
-        int selectionHash = selection == null || selection.isAllEnabled() ? 0 : selection.hashCode();
         CacheKey key = new CacheKey(
                 ref.libraryId(), RecipeIndexService.generation(),
                 AggregatePatternLibrary.get(server).find(ref.libraryId())
                         .map(AggregatePatternLibrary.Entry::contentHash).orElse("missing"),
-                recipes.size(), options.flags(), selectionHash);
+                recipes.size(), options.flags(), selection);
         Map<CacheKey, List<IPatternDetails>> cache =
                 EXPANSION_CACHE.computeIfAbsent(server, ignored -> new LinkedHashMap<>(16, 0.75F, true) {
                     @Override
@@ -758,7 +745,9 @@ public final class AggregatePatternExpander {
     private static ItemStack chooseItem(Ingredient ingredient) {
         return Arrays.stream(ingredient.getItems())
                 .filter(stack -> !stack.isEmpty())
-                .min(Comparator.comparing(AggregatePatternExpander::itemIdentity))
+                .min(Comparator.<ItemStack>comparingInt(stack ->
+                        MaterialPreference.rank(BuiltInRegistries.ITEM.getKey(stack.getItem())))
+                        .thenComparing(AggregatePatternExpander::itemIdentity))
                 .map(stack -> stack.copyWithCount(1))
                 .orElse(ItemStack.EMPTY);
     }

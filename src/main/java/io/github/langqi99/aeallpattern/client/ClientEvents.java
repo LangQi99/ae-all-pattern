@@ -33,7 +33,9 @@ public final class ClientEvents {
     public static void register() {
         MinecraftForge.EVENT_BUS.addListener(ClientEvents::renderBindings);
         MinecraftForge.EVENT_BUS.addListener(ClientEvents::onLogout);
-        if (ModList.get().isLoaded("jei") || ModList.get().isLoaded("emi")) {
+        // The scanner cannot be loaded without the JEI API. TooManyRecipeViewers brings that API under
+        // JEI's mod id; EMI alone does not contain it.
+        if (ModList.get().isLoaded("jei")) {
             MinecraftForge.EVENT_BUS.addListener(ClientJeiAggregateScanner::onRightClickBlock);
             MinecraftForge.EVENT_BUS.addListener(ClientJeiAggregateScanner::onClientTick);
             MinecraftForge.EVENT_BUS.addListener(AggregateStartupRefreshService::onClientTick);

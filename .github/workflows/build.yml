@@ -206,6 +206,22 @@ jobs:
               -Pruntime_neoecoae=false -Pruntime_ae_provider_addons=false
               -Pruntime_packaged_addons=false -Pruntime_mekanism_addons=false
               -Pexpected_test_mods=emi,toomanyrecipeviewers
+          - name: EMI-only
+            properties: >-
+              -Pclient_smoke_test=true -Pruntime_jei=false -Pruntime_emi=true -Pruntime_tmrv=false
+              -Pruntime_mekanism=false -Pruntime_mystical_agriculture=false
+              -Pruntime_create=false -Pruntime_industrial_foregoing=false
+              -Pruntime_neoecoae=false -Pruntime_ae_provider_addons=false
+              -Pruntime_packaged_addons=false -Pruntime_mekanism_addons=false
+              -Pexpected_test_mods=emi
+          - name: no recipe viewer
+            properties: >-
+              -Pclient_smoke_test=true -Pruntime_jei=false -Pruntime_emi=false
+              -Pruntime_mekanism=false -Pruntime_mystical_agriculture=false
+              -Pruntime_create=false -Pruntime_industrial_foregoing=false
+              -Pruntime_neoecoae=false -Pruntime_ae_provider_addons=false
+              -Pruntime_packaged_addons=false -Pruntime_mekanism_addons=false
+              -Pexpected_test_mods=ae2
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4

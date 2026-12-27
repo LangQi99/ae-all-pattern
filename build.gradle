@@ -242,7 +242,9 @@ dependencies {
     compileOnly "mezz.jei:jei-${minecraft_version}-forge-api:${jei_version}"
     if (project.property('runtime_emi').toBoolean()) {
         modRuntimeOnly "maven.modrinth:emi:${emi_version}"
-        modRuntimeOnly "maven.modrinth:yFypjcfd:${tmrv_version}"
+        if (project.property('runtime_tmrv').toBoolean()) {
+            modRuntimeOnly "maven.modrinth:yFypjcfd:${tmrv_version}"
+        }
     } else if (project.property('runtime_jei').toBoolean()) {
         modRuntimeOnly "mezz.jei:jei-${minecraft_version}-forge:${jei_version}"
     }

@@ -2,11 +2,14 @@ package io.github.langqi99.aeallpattern.aggregate;
 
 import appeng.api.stacks.GenericStack;
 import io.github.langqi99.aeallpattern.AeAllPattern;
+import io.github.langqi99.aeallpattern.aggregate.rules.IngredientChoices;
+import io.github.langqi99.aeallpattern.recipe.RecipeIndexService;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
@@ -14,11 +17,16 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import net.minecraft.core.Holder;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.tags.TagKey;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.saveddata.SavedData;
 import org.jetbrains.annotations.NotNull;
@@ -29,9 +37,30 @@ import org.jetbrains.annotations.NotNull;
  */
 public final class AggregatePatternLibrary extends SavedData {
     public static final int PAGE_SIZE = 128;
+    private static final int CHOICE_RESULTS_PER_VIEW = 32;
     private static final String INDEX_NAME = AeAllPattern.MOD_ID + "_aggregate_index";
 
     private final Map<UUID, Entry> entries = new LinkedHashMap<>();
+    /** Not saved: {@link #preferredRecipes} rebuilds an entry whenever one of its keys changes. */
+    private final Map<UUID, PreferredView> preferredViews = new ConcurrentHashMap<>();
+
+    /** @param chosen recipes per set of choices, so that they are only applied once */
+    private record PreferredView(
+            IngredientPreference preference,
+            long generation,
+            String contentHash,
+            List<AggregateRecipe> recipes,
+            Map<IngredientChoices, List<AggregateRecipe>> chosen) {
+    }
+
+    private static Map<IngredientChoices, List<AggregateRecipe>> leastRecentlyUsedCache() {
+        return Collections.synchronizedMap(new LinkedHashMap<>(16, 0.75F, true) {
+            @Override
+            protected boolean removeEldestEntry(Map.Entry<IngredientChoices, List<AggregateRecipe>> eldest) {
+                return size() > CHOICE_RESULTS_PER_VIEW;
+            }
+        });
+    }
 
     public static AggregatePatternLibrary get(MinecraftServer server) {
         return server.overworld().getDataStorage().computeIfAbsent(
@@ -46,24 +75,12 @@ public final class AggregatePatternLibrary extends SavedData {
         if (recipes.isEmpty() || recipes.size() > AggregatePatternData.configuredRecipeLimit()) {
             throw new IllegalArgumentException("invalid aggregate library recipe count: " + recipes.size());
         }
-        String hash = contentHash(recipes);
         Entry entry = entries.values().stream()
                 .filter(candidate -> candidate.catalystId().equals(catalystId)
                         && candidate.batchCount() == 1)
                 .findFirst().orElse(null);
         UUID id = entry == null ? UUID.randomUUID() : entry.libraryId();
-        int pageCount = ceilDiv(recipes.size(), PAGE_SIZE);
-        var storage = server.overworld().getDataStorage();
-        for (int pageIndex = 0; pageIndex < pageCount; pageIndex++) {
-            int from = pageIndex * PAGE_SIZE;
-            int to = Math.min(recipes.size(), from + PAGE_SIZE);
-            storage.set(pageName(id, pageIndex), new Page(recipes.subList(from, to)));
-        }
-        Entry updated = new Entry(id, catalystId, machineTranslationKey, hash, recipes.size(), pageCount,
-                hash, recipes.size(), 0, 1, recipes.size());
-        entries.put(id, updated);
-        setDirty();
-        return updated.toRef();
+        return write(server, id, catalystId, machineTranslationKey, recipes);
     }
 
     /** Replaces one existing single-item catalog while keeping every item reference valid. */
@@ -81,7 +98,21 @@ public final class AggregatePatternLibrary extends SavedData {
         if (recipes.size() > AggregatePatternData.configuredRecipeLimit()) {
             throw new IllegalArgumentException("invalid aggregate library recipe count: " + recipes.size());
         }
-        String hash = contentHash(recipes);
+        return write(server, libraryId, catalystId, machineTranslationKey, recipes);
+    }
+
+    /** Stores a scan as the catalog {@code libraryId}; recipes it already holds keep their ids. */
+    private AggregatePatternRef write(
+            MinecraftServer server,
+            UUID libraryId,
+            ResourceLocation catalystId,
+            String machineTranslationKey,
+            List<AggregateRecipe> scanned) {
+        // Every readable recipe keeps its id, also when the catalog as a whole cannot be read.
+        Entry previous = entries.get(libraryId);
+        List<AggregateRecipe> recipes = StableRecipeIds.carryOver(
+                previous == null ? List.of() : readableRecipes(server, previous), scanned);
+        String hash = contentHash(scanned, recipes);
         int pageCount = ceilDiv(recipes.size(), PAGE_SIZE);
         var storage = server.overworld().getDataStorage();
         for (int pageIndex = 0; pageIndex < pageCount; pageIndex++) {
@@ -93,29 +124,88 @@ public final class AggregatePatternLibrary extends SavedData {
                 libraryId, catalystId, machineTranslationKey, hash, recipes.size(), pageCount,
                 hash, Math.max(1, recipes.size()), 0, 1, recipes.size());
         entries.put(libraryId, updated);
+        // The hash covers ids and marks, not item data such as the NBT of an output.
+        preferredViews.remove(libraryId);
         setDirty();
         return updated.toRef();
     }
 
+    /** The whole catalog; empty unless every recipe can be read. */
     public Optional<List<AggregateRecipe>> recipes(MinecraftServer server, UUID libraryId) {
         Entry entry = entries.get(libraryId);
         if (entry == null) {
             return Optional.empty();
         }
-        List<AggregateRecipe> recipes = new ArrayList<>(entry.recipeCount());
-        var storage = server.overworld().getDataStorage();
-        for (int pageIndex = 0; pageIndex < entry.pageCount(); pageIndex++) {
-            Page page = storage.get(Page::load, pageName(libraryId, pageIndex));
-            if (page == null) {
-                AeAllPattern.LOGGER.warn("Missing aggregate pattern page {} for {}", pageIndex, libraryId);
-                return Optional.empty();
-            }
-            recipes.addAll(page.recipes());
-        }
+        List<AggregateRecipe> recipes = readableRecipes(server, entry);
         if (recipes.size() != entry.recipeCount()) {
             return Optional.empty();
         }
         return Optional.of(List.copyOf(recipes));
+    }
+
+    /** The recipes of all pages that can be read; missing pages and unreadable recipes are left out. */
+    private List<AggregateRecipe> readableRecipes(MinecraftServer server, Entry entry) {
+        List<AggregateRecipe> recipes = new ArrayList<>(entry.recipeCount());
+        var storage = server.overworld().getDataStorage();
+        for (int pageIndex = 0; pageIndex < entry.pageCount(); pageIndex++) {
+            Page page = storage.get(Page::load, pageName(entry.libraryId(), pageIndex));
+            if (page == null) {
+                AeAllPattern.LOGGER.warn("Missing aggregate pattern page {} for {}", pageIndex, entry.libraryId());
+            } else {
+                recipes.addAll(page.recipes());
+            }
+        }
+        return recipes;
+    }
+
+    /**
+     * The stored recipes with the ingredient the pattern uses first in every input slot, without the
+     * choices of one pattern: for recipe ids and for the automatic item of an ingredient.
+     */
+    public Optional<List<AggregateRecipe>> preferredRecipes(MinecraftServer server, UUID libraryId) {
+        return preferredView(server, libraryId).map(PreferredView::recipes);
+    }
+
+    /**
+     * {@link #preferredRecipes} with the items the player of one pattern picked in front. Everything that
+     * shows, searches or publishes recipes reads this view; only generation and rescans work on
+     * {@link #recipes}.
+     */
+    public Optional<List<AggregateRecipe>> preferredRecipes(
+            MinecraftServer server, UUID libraryId, IngredientChoices choices) {
+        return preferredView(server, libraryId).map(view -> choices.isEmpty()
+                ? view.recipes()
+                : view.chosen().computeIfAbsent(choices, picked -> PreferredRecipes.withChoices(
+                        view.recipes(), picked, tag -> tagMembers(server, tag))));
+    }
+
+    private Optional<PreferredView> preferredView(MinecraftServer server, UUID libraryId) {
+        IngredientPreference preference = IngredientPreference.current();
+        Entry entry = entries.get(libraryId);
+        if (entry == null) {
+            return Optional.empty();
+        }
+        long generation = RecipeIndexService.generation();
+        PreferredView view = preferredViews.get(libraryId);
+        if (view != null && view.generation() == generation && view.preference().equals(preference)
+                && view.contentHash().equals(entry.contentHash())) {
+            return Optional.of(view);
+        }
+        return recipes(server, libraryId).map(stored -> {
+            List<AggregateRecipe> preferred =
+                    PreferredRecipes.view(stored, preference, tag -> tagMembers(server, tag));
+            PreferredView built = new PreferredView(
+                    preference, generation, entry.contentHash(), preferred, leastRecentlyUsedCache());
+            preferredViews.put(libraryId, built);
+            return built;
+        });
+    }
+
+    static List<Item> tagMembers(MinecraftServer server, ResourceLocation tag) {
+        return server.registryAccess().registryOrThrow(Registries.ITEM)
+                .getTag(TagKey.create(Registries.ITEM, tag))
+                .map(members -> members.stream().map(Holder::value).toList())
+                .orElse(List.of());
     }
 
     public Optional<Entry> find(UUID libraryId) {
@@ -175,14 +265,38 @@ public final class AggregatePatternLibrary extends SavedData {
     }
 
     public static String contentHash(List<AggregateRecipe> recipes) {
+        return contentHash(recipes, recipes);
+    }
+
+    /**
+     * Hash of a {@code scanned} catalog that is stored as {@code recipes}, the same recipes partly
+     * under ids of earlier scans. The ids a scan computes follow the content, so kept ids are only
+     * appended to them; without kept ids the hash equals the one of {@link #contentHash(List)}.
+     */
+    static String contentHash(List<AggregateRecipe> scanned, List<AggregateRecipe> recipes) {
+        List<String> lines = new ArrayList<>(scanned.size());
+        for (int index = 0; index < scanned.size(); index++) {
+            AggregateRecipe recipe = scanned.get(index);
+            String keptId = recipes.get(index).patternId();
+            lines.add(keptId.equals(recipe.patternId())
+                    ? hashLine(recipe) : hashLine(recipe) + ":stored-as:" + keptId);
+        }
+        lines.sort(null);
+        return hashPatternIds(lines);
+    }
+
+    private static String hashLine(AggregateRecipe recipe) {
         // Evidence changes must invalidate expansion caches without changing recipe IDs,
         // which are also the player's persistent selection keys.
-        return hashPatternIds(recipes.stream().map(recipe -> {
-            if (recipe.inputSlots().stream().noneMatch(AggregateInputSlot::viewerCatalyst)) return recipe.patternId();
-            String signature = recipe.inputSlots().stream().map(slot -> slot.viewerCatalyst() ? "1" : "0")
-                    .reduce("", String::concat);
-            return recipe.patternId() + ":viewer-catalysts:" + signature;
-        }).sorted().toList());
+        // The hidden-ingredient mark feeds the recipe set filters, so it is part of the hash too;
+        // the suffix is only appended when set, keeping every existing hash unchanged.
+        String hidden = recipe.hiddenIngredients() ? ":hidden" : "";
+        if (recipe.inputSlots().stream().noneMatch(AggregateInputSlot::viewerCatalyst)) {
+            return recipe.patternId() + hidden;
+        }
+        String signature = recipe.inputSlots().stream().map(slot -> slot.viewerCatalyst() ? "1" : "0")
+                .reduce("", String::concat);
+        return recipe.patternId() + ":viewer-catalysts:" + signature + hidden;
     }
 
     private static String hashPatternIds(List<String> patternIds) {
@@ -292,6 +406,9 @@ public final class AggregatePatternLibrary extends SavedData {
                 raw.putString("Kind", recipe.kind().serializedName());
                 raw.putInt("ProcessingTicks", recipe.processingTicks());
                 raw.putInt("ProbabilisticOutputMask", recipe.probabilisticOutputMask());
+                if (recipe.hiddenIngredients()) {
+                    raw.putBoolean("HiddenIngredients", true);
+                }
                 ListTag inputs = new ListTag();
                 recipe.inputs().forEach(stack -> inputs.add(GenericStack.writeTag(stack)));
                 raw.put("GenericInputs", inputs);
@@ -330,7 +447,8 @@ public final class AggregatePatternLibrary extends SavedData {
                             AggregatePatternKind.fromName(raw.getString("Kind")),
                             inputs, inputSlots, outputs,
                             raw.getInt("ProbabilisticOutputMask"),
-                            raw.getInt("ProcessingTicks")));
+                            raw.getInt("ProcessingTicks"),
+                            raw.getBoolean("HiddenIngredients")));
                 } catch (RuntimeException error) {
                     AeAllPattern.LOGGER.warn("Skipping unreadable aggregate recipe page entry", error);
                 }

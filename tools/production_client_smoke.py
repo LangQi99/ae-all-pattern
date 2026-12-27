@@ -107,4 +107,6 @@ if result.returncode or 'CLIENT_SMOKE_TEST_PASSED' not in log:
     raise SystemExit(f'Production client failed; inspect {root}/production-console.log')
 if args.world and 'PRODUCTION_SCREEN_SMOKE_TEST_PASSED' not in log:
     raise SystemExit('Production screen smoke test did not complete')
+if args.world and 'INGREDIENT_MENU_CLIENT_TEST_PASSED' not in log:
+    raise SystemExit('Ingredient menu client test did not complete')
 print('PRODUCTION_CLIENT_SMOKE_TEST_PASSED', flush=True)

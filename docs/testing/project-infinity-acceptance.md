@@ -37,7 +37,7 @@ CI runs the same set as the matrix entry `Project-Infinity-pack` of "No-GUI Game
 | Applied Mekanistics 1.4.3 | `maven.modrinth:applied-mekanistics:1.4.3` (version number resolves to file `9n9p68Qq`) | https://api.modrinth.com/v2/project/applied-mekanistics/version |
 | Mekanism 10.4.16.80 | `mekanism:Mekanism:1.20.1-10.4.16.80:all` (existing `mekanism_version`) | already pinned in `gradle.properties` |
 | JEI 15.56.0.205 | `mezz.jei:jei-1.20.1-forge:15.56.0.205` | https://api.modrinth.com/v2/project/jei/version (file `jei-1.20.1-forge-15.56.0.205.jar`) |
-| Glodium 1.5, GeckoLib 4.8.4, Cucumber 7.0.16 | `UhW5uCKw:eoUaDkZf`, `8BmcQJ2H:aC5KMoNg`, `com.blakebr0.cucumber:Cucumber:1.20.1-7.0.16@jar` | required dependencies of the mods above, same versions as the pack |
+| Glodium 1.5, GeckoLib 4.8.4, Cucumber 7.0.16 | `UhW5uCKw:eoUaDkZf`, `8BmcQJ2H:aC5KMoNg`, `maven.modrinth:cucumber:xnLznSfT` | required dependencies of the mods above, same versions as the pack |
 
 AE2 GuideME stays at the repository default (20.1.7); the pack ships 20.1.15, which is not on modmaven. Masterful Machinery,
 the Mekanism factory addons and the other pack mods are not part of this profile (existing profiles cover them).

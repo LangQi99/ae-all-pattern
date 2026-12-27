@@ -10,19 +10,26 @@ import io.github.langqi99.aeallpattern.config.AeAllPatternCommonConfig;
 import java.util.*;
 
 import net.minecraft.core.Holder;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.network.FriendlyByteBuf;
 import io.github.langqi99.aeallpattern.network.FriendlyStreamCodec;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.tags.TagKey;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.level.Level;
 
-/** One logical recipe input whose alternatives are OR choices, never separate recipes. */
+/**
+ * One logical recipe input whose alternatives are OR choices, never separate recipes.
+ *
+ * @param chosen the player picked the primary; only set on the way to a pattern, never stored or sent
+ */
 @SuppressWarnings("OptionalUsedAsFieldOrParameterType")
 public record AggregateInputSlot(
         List<GenericStack> alternatives,
         Optional<ResourceLocation> itemTag,
-        boolean viewerCatalyst) {
+        boolean viewerCatalyst,
+        boolean chosen) {
     public static final int MAX_ALTERNATIVES = Integer.MAX_VALUE;
 
     public static int configuredAlternativeLimit() {
@@ -47,13 +54,25 @@ public record AggregateInputSlot(
         }
     }
 
+    public AggregateInputSlot(
+            List<GenericStack> alternatives, Optional<ResourceLocation> itemTag, boolean viewerCatalyst) {
+        this(alternatives, itemTag, viewerCatalyst, false);
+    }
+
     /** Old callers and saved catalogs have no positive viewer evidence. */
     public AggregateInputSlot(List<GenericStack> alternatives, Optional<ResourceLocation> itemTag) {
         this(alternatives, itemTag, false);
     }
 
     public AggregateInputSlot withViewerCatalyst(boolean value) {
-        return new AggregateInputSlot(alternatives, itemTag, value);
+        return new AggregateInputSlot(alternatives, itemTag, value, chosen);
+    }
+
+    /** A chosen slot accepts only the chosen item; used where substitution is off. */
+    public AggregateInputSlot onlyChosen() {
+        return chosen
+                ? new AggregateInputSlot(List.of(primary()), Optional.empty(), viewerCatalyst, true)
+                : this;
     }
 
     public static AggregateInputSlot exact(GenericStack stack) {
@@ -85,15 +104,30 @@ public record AggregateInputSlot(
         }
         long amount = primary().amount();
         LinkedHashMap<Object, GenericStack> resolved = new LinkedHashMap<>();
-        tag.orElseThrow().stream()
-                .map(Holder::value)
-                .sorted(Comparator.comparing(item -> Objects.requireNonNull(registry.getKey(item)).toString()))
-                .limit(configuredAlternativeLimit())
+        orderedMembers(
+                tag.orElseThrow().stream().map(Holder::value).toList(),
+                ((AEItemKey) primary().what()).getItem(),
+                IngredientPreference.current(), configuredAlternativeLimit())
                 .forEach(item -> {
                     GenericStack stack = new GenericStack(AEItemKey.of(item), amount);
                     resolved.putIfAbsent(stack.what(), stack);
                 });
         return resolved.isEmpty() ? alternatives : List.copyOf(resolved.values());
+    }
+
+    /**
+     * Tag members in the order AE2 should try them, cut to {@code limit}. The {@code leading}
+     * candidate of the slot goes first: the catalog view already chose it, and the screen shows it.
+     * Then come the listed members, and the unlisted ones sorted by id.
+     */
+    static List<Item> orderedMembers(
+            Collection<Item> declared, Item leading, IngredientPreference preference, int limit) {
+        List<Item> ordered = preference.order(declared, BuiltInRegistries.ITEM::getKey,
+                Comparator.comparing(item -> BuiltInRegistries.ITEM.getKey(item).toString()));
+        if (ordered.remove(leading)) {
+            ordered.add(0, leading);
+        }
+        return List.copyOf(ordered.subList(0, Math.min(limit, ordered.size())));
     }
 
     public boolean hasAlternatives() {

@@ -16,7 +16,7 @@ import net.minecraftforge.network.simple.SimpleChannel;
 
 /** Forge 1.20.1 SimpleChannel transport for the same bounded payloads as main. */
 public final class BindingNetwork {
-    private static final String PROTOCOL = "3";
+    private static final String PROTOCOL = "6";
     private static final SimpleChannel CHANNEL = NetworkRegistry.newSimpleChannel(
             new ResourceLocation(AeAllPattern.MOD_ID, "main"),
             () -> PROTOCOL,
@@ -52,6 +52,57 @@ public final class BindingNetwork {
         register(AggregateSearchResultPayload.class, AggregateSearchResultPayload.STREAM_CODEC,
                 NetworkDirection.PLAY_TO_CLIENT, (payload, context) -> client(() ->
                         ClientNetworkHandlers.handle(payload)));
+        register(AggregateRuleEditPayload.class, AggregateRuleEditPayload.STREAM_CODEC,
+                NetworkDirection.PLAY_TO_SERVER, (payload, context) -> {
+                    ServerPlayer player = context.getSender();
+                    if (player != null && player.containerMenu instanceof AggregatePatternSelectionMenu menu) {
+                        menu.editRule(player, payload);
+                    }
+                });
+        register(AggregateRecipeOptionsPayload.class, AggregateRecipeOptionsPayload.STREAM_CODEC,
+                NetworkDirection.PLAY_TO_SERVER, (payload, context) -> {
+                    ServerPlayer player = context.getSender();
+                    if (player != null && player.containerMenu instanceof AggregatePatternSelectionMenu menu) {
+                        menu.setRecipeOptions(player, payload.patternId(), payload.overrides());
+                    }
+                });
+        register(AggregateTileClickPayload.class, AggregateTileClickPayload.STREAM_CODEC,
+                NetworkDirection.PLAY_TO_SERVER, (payload, context) -> {
+                    ServerPlayer player = context.getSender();
+                    if (player != null) {
+                        AggregateTileClickPayload.handle(payload, player);
+                    }
+                });
+        register(AggregateRulePreviewPayload.class, AggregateRulePreviewPayload.STREAM_CODEC,
+                NetworkDirection.PLAY_TO_SERVER, (payload, context) -> {
+                    ServerPlayer player = context.getSender();
+                    if (player != null && player.containerMenu instanceof AggregatePatternSelectionMenu menu) {
+                        menu.previewRule(player, payload.requestId(), payload.query(), payload.scope());
+                    }
+                });
+        register(AggregateRulePreviewResultPayload.class, AggregateRulePreviewResultPayload.STREAM_CODEC,
+                NetworkDirection.PLAY_TO_CLIENT, (payload, context) -> client(() ->
+                        ClientNetworkHandlers.handle(payload)));
+        register(AggregateRulesSyncPayload.class, AggregateRulesSyncPayload.STREAM_CODEC,
+                NetworkDirection.PLAY_TO_CLIENT, (payload, context) -> client(() ->
+                        ClientNetworkHandlers.handle(payload)));
+        register(AggregateIngredientsRequestPayload.class, AggregateIngredientsRequestPayload.STREAM_CODEC,
+                NetworkDirection.PLAY_TO_SERVER, (payload, context) -> {
+                    ServerPlayer player = context.getSender();
+                    if (player != null && player.containerMenu instanceof AggregatePatternSelectionMenu menu) {
+                        menu.sendIngredients(player, payload.requestId(), payload.patternId());
+                    }
+                });
+        register(AggregateIngredientRowPayload.class, AggregateIngredientRowPayload.STREAM_CODEC,
+                NetworkDirection.PLAY_TO_CLIENT, (payload, context) -> client(() ->
+                        ClientNetworkHandlers.handle(payload)));
+        register(AggregateIngredientChoicePayload.class, AggregateIngredientChoicePayload.STREAM_CODEC,
+                NetworkDirection.PLAY_TO_SERVER, (payload, context) -> {
+                    ServerPlayer player = context.getSender();
+                    if (player != null && player.containerMenu instanceof AggregatePatternSelectionMenu menu) {
+                        menu.setIngredients(player, payload.patternId(), payload.changes());
+                    }
+                });
     }
 
     private static <T> void register(
@@ -65,7 +116,18 @@ public final class BindingNetwork {
                 codec::decode,
                 (payload, contextSupplier) -> {
                     NetworkEvent.Context context = contextSupplier.get();
-                    context.enqueueWork(() -> handler.accept(payload, context));
+                    // Client requests decode to null when malformed; such packets are dropped.
+                    if (payload != null) {
+                        context.enqueueWork(() -> {
+                            try {
+                                handler.accept(payload, context);
+                            } catch (IllegalArgumentException error) {
+                                // Invalid request data from a client is ignored, never fatal.
+                                AeAllPattern.LOGGER.debug("Ignored invalid {}: {}",
+                                        type.getSimpleName(), error.getMessage());
+                            }
+                        });
+                    }
                     context.setPacketHandled(true);
                 },
                 Optional.of(direction));

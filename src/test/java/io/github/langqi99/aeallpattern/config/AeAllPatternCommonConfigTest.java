@@ -5,6 +5,8 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.langqi99.aeallpattern.aggregate.AggregatePatternData;
+import io.github.langqi99.aeallpattern.aggregate.IngredientPreference;
+import java.util.List;
 import net.minecraftforge.common.ForgeConfigSpec;
 import org.junit.jupiter.api.Test;
 
@@ -30,5 +32,17 @@ class AeAllPatternCommonConfigTest {
         assertTrue(spec.test(16384));
         assertFalse(spec.test(63));
         assertFalse(spec.test(16385));
+    }
+
+    @Test
+    void ingredientPreferenceDefaultsToVanillaAndAllowsAnEmptyList() {
+        assertEquals(List.of("minecraft"), AeAllPatternCommonConfig.INGREDIENT_PREFERENCE.getDefault());
+        // The config is not loaded in unit tests; callers fall back to the default.
+        assertEquals(IngredientPreference.of(List.of("minecraft")), AeAllPatternCommonConfig.ingredientPreference());
+        ForgeConfigSpec.ValueSpec spec = AeAllPatternCommonConfig.SPEC.getSpec()
+                .get("aggregatePattern.ingredientPreference");
+        assertTrue(spec.test(List.of()));
+        assertTrue(spec.test(List.of("ae2", "minecraft:glass")));
+        assertFalse(spec.test(List.of("not valid!")));
     }
 }

@@ -1,5 +1,7 @@
 # 实施路线图
 
+Phase 0–5 记录初始建设阶段，Phase 6 汇总之后已完成的主要工作，最后一节是下一步。逐版本的变化见[更新日志](../CHANGELOG.md)，当前能力见[支持矩阵](product/support-matrix.md)。
+
 ## Phase 0：工程骨架
 
 - [x] NeoForge 1.21.1 可编译项目。
@@ -38,7 +40,7 @@
 ## Phase 4：展示、过滤与性能
 
 - [x] JEI 轻量使用说明；完整目录继续只在 AE 终端显示，避免大包同步和信息越权。
-- [ ] 绑定过滤 UI 和优先级（计划 0.2.x；0.1.0 使用 4096 硬上限）。
+- [ ] 绑定过滤 UI 和优先级（尚未实现；每个适配器目录仍使用 4096 硬上限）。
 - [x] 诊断命令、缓存统计和 10000 指纹规模门禁。
 - [x] GameTest 空结构自动生成与测试场清单生成器。
 
@@ -46,5 +48,25 @@
 
 - [x] 自有 16×16 图标、128×128 模组图标和完整模型。
 - [ ] README 实机截图与演示视频（发布页面素材，不阻塞代码产物）。
-- [ ] GitHub Release、Modrinth、CurseForge 上传（需要维护者平台凭据）。
+- [x] GitHub Release 与 CurseForge 上传。
+- [ ] Modrinth 上传（需要维护者平台凭据）。
 - [x] 版本、元数据与 JAR 内容一致性门禁。
+
+## Phase 6：聚合样板、路由与附属兼容
+
+- [x] 从 JEI 或 EMI/TMRV 生成聚合样板，目录保存在服务端并可在重启后恢复。
+- [x] 天枢样板路由器与循环增殖规划。
+- [x] 样板供应器附属兼容，以及 Project Infinity 版本组合的 GameTest。
+- [x] 链接器负载均衡、智能翻倍、投料间隔与 TPS 保护。
+- [x] 配方集规则与跨 tick 后台展开。
+- [x] 规则页与单配方选项。
+
+## 下一步
+
+理由、来源与未采纳的想法见[功能想法与优先级](product/feature-ideas.md)。
+
+- [ ] M0：合并已有分支（规则页、空输入修复、CI 修复、Smart Doubling、Material Groups）。
+- [x] M1（0.2.11-beta.4）：优先原料，修复 LangQi99/ae-all-pattern#53（[设计](superpowers/specs/2026-12-24-preferred-ingredients-design.md)、[计划](superpowers/plans/2026-12-24-preferred-ingredients.md)）。
+- [ ] M2：选择界面的查找、说明与整理。
+- [ ] M3：路由器优先使用现有库存，并说明选择原因。
+- [ ] M4：在样板与玩家之间共享规则。

@@ -24,4 +24,4 @@ or a separate machine-specific adapter.
 
 Old saves default missing evidence to false. Rescan the machine (or let startup catalog
 refresh finish) to obtain viewer evidence. Evidence survives disk/codec/network roundtrips.
-The network protocol is now 2: update the client and server together.
+Run the same mod version on the client and the server: the network protocol is checked when connecting.

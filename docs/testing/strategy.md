@@ -37,13 +37,29 @@
 
 ## CI 门禁
 
-每个 PR 至少运行：
+提交 PR 前在本地至少运行：
 
 ```bash
-./gradlew clean test check build
+python tools/check_docs.py
+./gradlew clean check build
+./gradlew runGameTestServer
 ```
 
-CI 以 `minimal`（无 JEI/Mekanism）和 `full`（JEI + Mekanism）两个独立 GameTest job 运行；10000 指纹规模门禁随单元测试执行。
+`.github/workflows/build.yml` 是 CI 矩阵的唯一事实来源，包含以下任务：
+
+| 任务 | 内容 |
+| --- | --- |
+| `build` | 文档检查、单元测试（含 10000 指纹规模门禁）、版本与 JAR 内容校验 |
+| `production-client` | 用发布 JAR 启动正式 Forge 客户端，覆盖最低 Forge、JEI 与下单界面 |
+| `amplifying-cycles` | 循环增殖的四组独立测试 |
+| `viewer-unit-tests` | JEI 与 EMI/TMRV 扫描器测试 |
+| `client-smoke` | 开发环境客户端启动到标题界面 |
+| `gametest` | 各模组组合的无界面 GameTest，包括最小 AE2、供应器附属、PackagedAuto 与 Project Infinity 版本组合 |
+| `restart-persistence` | 保存世界后在新进程中重新打开，聚合样板仍可下单 |
+
+`.github/workflows/provider-compat.yml` 另外验证供应器附属的存档重开。
+
+改动聚合样板、供应器混入或存储格式时，合并前还必须在本地通过 Project Infinity 组合与重开存档测试。
 
 ## 回归测试原则
 

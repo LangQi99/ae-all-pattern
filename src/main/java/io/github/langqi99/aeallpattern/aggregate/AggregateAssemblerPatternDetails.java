@@ -2,10 +2,13 @@ package io.github.langqi99.aeallpattern.aggregate;
 
 import appeng.api.crafting.IPatternDetails;
 import appeng.api.stacks.AEItemKey;
+import appeng.api.stacks.AEKey;
 import appeng.api.stacks.GenericStack;
 import appeng.api.stacks.KeyCounter;
 import appeng.blockentity.crafting.IMolecularAssemblerSupportedPattern;
 import io.github.langqi99.aeallpattern.internal.routing.ae2.crafting.RoutingPatternMetadata;
+import io.github.langqi99.aeallpattern.util.PossibleInputs;
+import java.util.Arrays;
 import java.util.Objects;
 import net.minecraft.core.NonNullList;
 import net.minecraft.world.Container;
@@ -20,6 +23,7 @@ public final class AggregateAssemblerPatternDetails
     private final AEItemKey definition;
     private final IMolecularAssemblerSupportedPattern delegate;
     private final int processingTicks;
+    private final IPatternDetails.IInput[] inputs;
 
     public AggregateAssemblerPatternDetails(
             String patternId,
@@ -30,6 +34,44 @@ public final class AggregateAssemblerPatternDetails
         this.definition = Objects.requireNonNull(definition, "definition");
         this.delegate = Objects.requireNonNull(delegate, "delegate");
         this.processingTicks = Math.max(1, processingTicks);
+        this.inputs = withoutNullCandidates(delegate.getInputs());
+    }
+
+    /** AE2 and add-on hosts loop over the candidates without a check; see {@link PossibleInputs}. */
+    private static IPatternDetails.IInput[] withoutNullCandidates(IPatternDetails.IInput[] inputs) {
+        // Not clone(): AE2 returns an array of its own input type, which cannot hold the wrapper.
+        IPatternDetails.IInput[] cleaned = Arrays.copyOf(inputs, inputs.length, IPatternDetails.IInput[].class);
+        for (int index = 0; index < cleaned.length; index++) {
+            GenericStack[] possible = inputs[index].getPossibleInputs();
+            GenericStack[] real = PossibleInputs.nonNull(possible);
+            if (real != possible) {
+                cleaned[index] = new CleanedInput(inputs[index], real);
+            }
+        }
+        return cleaned;
+    }
+
+    private record CleanedInput(IPatternDetails.IInput delegate, GenericStack[] possible)
+            implements IPatternDetails.IInput {
+        @Override
+        public GenericStack[] getPossibleInputs() {
+            return possible;
+        }
+
+        @Override
+        public long getMultiplier() {
+            return delegate.getMultiplier();
+        }
+
+        @Override
+        public boolean isValid(AEKey input, Level level) {
+            return delegate.isValid(input, level);
+        }
+
+        @Override
+        public AEKey getRemainingKey(AEKey template) {
+            return delegate.getRemainingKey(template);
+        }
     }
 
     @Override
@@ -39,7 +81,7 @@ public final class AggregateAssemblerPatternDetails
 
     @Override
     public IPatternDetails.IInput[] getInputs() {
-        return delegate.getInputs();
+        return inputs;
     }
 
     @Override

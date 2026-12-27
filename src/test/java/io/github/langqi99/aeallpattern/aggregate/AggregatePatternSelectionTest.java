@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.google.gson.JsonParser;
 import com.mojang.serialization.JsonOps;
 import java.util.ArrayList;
 import java.util.List;
@@ -91,6 +92,15 @@ class AggregatePatternSelectionTest {
         assertTrue(encoded.has("ids"));
         assertEquals(selection, AggregatePatternSelection.CODEC.parse(JsonOps.INSTANCE, encoded)
                 .getOrThrow(false, message -> {}));
+    }
+
+    /** Loading an item reads this key every time, so a broken one must not throw. */
+    @Test
+    void decodingInvalidIdsIsAnErrorResult() {
+        for (String id : List.of(" ", "x".repeat(161))) {
+            assertTrue(AggregatePatternSelection.CODEC.parse(JsonOps.INSTANCE,
+                    JsonParser.parseString("{\"ids\":[\"a\",\"" + id + "\"]}")).result().isEmpty(), id);
+        }
     }
 
     @Test

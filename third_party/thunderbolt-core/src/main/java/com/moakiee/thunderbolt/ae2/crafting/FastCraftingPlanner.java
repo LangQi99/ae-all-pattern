@@ -210,6 +210,16 @@ public final class FastCraftingPlanner {
         return true;
     }
 
+    /** Possible inputs without {@code null} entries; the same array when none is null. */
+    private static GenericStack[] nonNullPossible(GenericStack[] possible) {
+        for (GenericStack stack : possible) {
+            if (stack == null) {
+                return Arrays.stream(possible).filter(java.util.Objects::nonNull).toArray(GenericStack[]::new);
+            }
+        }
+        return possible;
+    }
+
     private static boolean sameItem(AEKey a, AEKey b) {
         return a instanceof AEItemKey ai && b instanceof AEItemKey bi && ai.getItem() == bi.getItem();
     }
@@ -337,7 +347,8 @@ public final class FastCraftingPlanner {
                         // from this slot's own getRemainingKey), so a 2-durability-per-craft recipe
                         // simply produces a chain whose length is the firings a full tool survives.
                         long usesPerFiring = Sat.mul(
-                                Math.max(1, in.getPossibleInputs()[0].amount()),
+                                Math.max(1, nonNullPossible(in.getPossibleInputs()).length == 0 ? 1
+                                        : nonNullPossible(in.getPossibleInputs())[0].amount()),
                                 Math.max(1, in.getMultiplier()));
                         slotOptions.add(List.of(CraftInput.of(chain.carrier(), usesPerFiring)));
                         continue; // single deterministic option, never enqueued for crafting
@@ -441,7 +452,7 @@ public final class FastCraftingPlanner {
      */
     private static List<GenericStack> idOnlyTemplates(IPatternDetails.IInput in, boolean idOnly,
                                                       ChildCraftingSimulationState snapshot) {
-        GenericStack[] possible = in.getPossibleInputs();
+        GenericStack[] possible = nonNullPossible(in.getPossibleInputs());
         if (!idOnly) {
             return Arrays.asList(possible);
         }
@@ -511,7 +522,7 @@ public final class FastCraftingPlanner {
                                                Map<AEKey, DurabilityChain<AEKey>> registry,
                                                Map<AEKey, DurabilityChain<AEKey>> linkOwner,
                                                Set<AEKey> itemUnitKeys) {
-        GenericStack[] possible = in.getPossibleInputs();
+        GenericStack[] possible = nonNullPossible(in.getPossibleInputs());
         if (possible.length == 0 || !(possible[0].what() instanceof AEItemKey template)) {
             return ChainLookup.NONE;
         }

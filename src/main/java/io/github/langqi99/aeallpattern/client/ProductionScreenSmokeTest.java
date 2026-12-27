@@ -65,6 +65,8 @@ final class ProductionScreenSmokeTest {
                         var terminal = PartHelper.setPart(level, terminalPos, Direction.NORTH, player,
                                 AEParts.CRAFTING_TERMINAL.asItem());
                         require(terminal != null, "Could not place the test crafting terminal");
+                        // The spot is inside a hill in most worlds; the later checks must not end in the death screen.
+                        player.setInvulnerable(true);
                         player.teleportTo(terminalPos.getX() + 0.5, 101, terminalPos.getZ() - 1.5);
                         return terminal;
                     });

@@ -1,6 +1,9 @@
 package io.github.langqi99.aeallpattern.client;
 
+import io.github.langqi99.aeallpattern.aggregate.IngredientPreference;
 import io.github.langqi99.aeallpattern.config.AeAllPatternCommonConfig;
+import java.util.List;
+import java.util.Optional;
 import me.shedaniel.clothconfig2.api.ConfigBuilder;
 import me.shedaniel.clothconfig2.api.ConfigCategory;
 import me.shedaniel.clothconfig2.api.ConfigEntryBuilder;
@@ -70,6 +73,16 @@ public final class AeAllPatternConfigScreen {
                 .setMax(Integer.MAX_VALUE)
                 .setTooltip(Component.translatable("config.aeallpattern.tag_expansion_limit.tooltip"))
                 .setSaveConsumer(AeAllPatternCommonConfig.TAG_EXPANSION_LIMIT::set)
+                .build());
+        aggregate.addEntry(entries.startStrList(
+                        Component.translatable("config.aeallpattern.ingredient_preference"),
+                        List.copyOf(AeAllPatternCommonConfig.INGREDIENT_PREFERENCE.get()))
+                .setDefaultValue(IngredientPreference.DEFAULT_ENTRIES)
+                .setCellErrorSupplier(entry -> IngredientPreference.isValidEntry(entry)
+                        ? Optional.empty()
+                        : Optional.of(Component.translatable("config.aeallpattern.ingredient_preference.invalid")))
+                .setTooltip(Component.translatable("config.aeallpattern.ingredient_preference.tooltip"))
+                .setSaveConsumer(AeAllPatternCommonConfig.INGREDIENT_PREFERENCE::set)
                 .build());
         builder.setSavingRunnable(AeAllPatternCommonConfig.SPEC::save);
         return builder.build();

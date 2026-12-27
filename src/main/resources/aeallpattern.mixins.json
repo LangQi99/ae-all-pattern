@@ -13,6 +13,7 @@
     "TianshuCraftingServiceMixin",
     "TianshuCraftingCalculationMixin",
     "CraftingServiceSecondaryOutputMixin",
+    "CraftingCpuHelperMixin",
     "PatternProviderLogicMixin",
     "CraftConfirmMenuMixin"
   ],

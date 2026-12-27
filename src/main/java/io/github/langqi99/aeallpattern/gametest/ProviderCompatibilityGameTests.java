@@ -85,6 +85,33 @@ public final class ProviderCompatibilityGameTests {
         return stack;
     }
 
+    /** Default batch: it needs the synchronous expansion and adds a recipe for the length of one tick. */
+    @GameTest(template = "empty", timeoutTicks = 80)
+    public static void advancedProviderAcceptsARecipeWithAnEmptyCandidate(GameTestHelper helper) {
+        var block = BuiltInRegistries.BLOCK.getOptional(id("advanced_ae:small_adv_pattern_provider"));
+        if (block.isEmpty()) { helper.succeed(); return; }
+        var pos = new BlockPos(1, 1, 1);
+        helper.setBlock(pos, block.get());
+        helper.runAfterDelay(10, () -> {
+            Object provider = helper.getLevel().getBlockEntity(helper.absolutePos(pos));
+            CoreGameTests.withRecipe(helper.getLevel().getServer(), CoreGameTests.emptyCandidateRecipe(), () -> {
+                try {
+                    Object logic = provider.getClass().getMethod("getLogic").invoke(provider);
+                    var inventory = (InternalInventory) logic.getClass().getMethod("getPatternInv").invoke(logic);
+                    var update = logic.getClass().getMethod("updatePatterns");
+                    inventory.setItemDirect(0,
+                            CoreGameTests.emptyCandidateAggregate(helper, "empty_candidate_advanced"));
+                    update.invoke(logic);
+                    var patterns = (List<?>) logic.getClass().getMethod("getAvailablePatterns").invoke(logic);
+                    helper.assertTrue(patterns.size() == 2, "not every recipe was published: " + patterns.size());
+                    inventory.setItemDirect(0, ItemStack.EMPTY);
+                    update.invoke(logic);
+                } catch (ReflectiveOperationException e) { throw new IllegalStateException(e); }
+            });
+            helper.succeed();
+        });
+    }
+
     @GameTest(batch = "provider_compat", template = "empty", timeoutTicks = 100)
     public static void ecoPublishesAggregateAndDoesNotDuplicateOnRefresh(GameTestHelper helper) {
         var block = BuiltInRegistries.BLOCK.getOptional(id("neoecoae:crafting_pattern_bus"));

@@ -1,8 +1,19 @@
 * text=auto
+
+# Text files are LF in every checkout, so builds and diffs match on Windows and Linux.
 *.java text eol=lf
 *.gradle text eol=lf
+*.properties text eol=lf
 *.md text eol=lf
 *.json text eol=lf
+*.mcmeta text eol=lf
+*.mcfunction text eol=lf
 *.toml text eol=lf
+*.yml text eol=lf
+*.py text eol=lf
+gradlew text eol=lf
+*.bat text eol=crlf
+
 *.png binary
 *.jar binary
+*.nbt binary

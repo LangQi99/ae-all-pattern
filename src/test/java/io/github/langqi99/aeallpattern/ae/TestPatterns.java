@@ -32,6 +32,11 @@ final class TestPatterns {
         return pattern(name, Items.STICK);
     }
 
+    /** Pattern whose input reports a {@code null} entry among its possible inputs, as aggregates can. */
+    static IPatternDetails patternWithNullPossibleInput(String name, Item input) {
+        return new Pattern(name, AEItemKey.of(input), true);
+    }
+
     static AggregatePatternMarkerDetails marker(IPatternDetails delegate) {
         return new AggregatePatternMarkerDetails(AEItemKey.of(Items.PAPER), delegate);
     }
@@ -40,10 +45,11 @@ final class TestPatterns {
         return new AggregatePatternMarkerDetails(AEItemKey.of(Items.PAPER), pattern("stand-in"), true);
     }
 
-    private record Input(AEKey key) implements IPatternDetails.IInput {
+    private record Input(AEKey key, boolean leadingNull) implements IPatternDetails.IInput {
         @Override
         public GenericStack[] getPossibleInputs() {
-            return new GenericStack[]{new GenericStack(key, 1)};
+            GenericStack stack = new GenericStack(key, 1);
+            return leadingNull ? new GenericStack[]{null, stack} : new GenericStack[]{stack};
         }
 
         @Override
@@ -65,10 +71,16 @@ final class TestPatterns {
     private static final class Pattern implements IPatternDetails {
         private final String name;
         private final AEKey input;
+        private final boolean leadingNull;
 
         Pattern(String name, AEKey input) {
+            this(name, input, false);
+        }
+
+        Pattern(String name, AEKey input, boolean leadingNull) {
             this.name = name;
             this.input = input;
+            this.leadingNull = leadingNull;
         }
 
         @Override
@@ -78,7 +90,7 @@ final class TestPatterns {
 
         @Override
         public IInput[] getInputs() {
-            return new IInput[]{new Input(input)};
+            return new IInput[]{new Input(input, leadingNull)};
         }
 
         @Override

@@ -39,7 +39,7 @@ public final class ParallelBatchCpuHelper {
 
             if (possibles.length == 1) {
                 var only = possibles[0];
-                if (only.what() == null) return null;
+                if (only == null || only.what() == null) return null;
                 long perCopy = only.amount() * multiplier;
                 if (perCopy <= 0) return null;
                 long avail = inv.extract(only.what(), Long.MAX_VALUE, Actionable.SIMULATE);
@@ -55,7 +55,7 @@ public final class ParallelBatchCpuHelper {
             long bestAvail = 0;
             long bestCopies = 0;
             for (var possible : possibles) {
-                if (possible.what() == null) continue;
+                if (possible == null || possible.what() == null) continue;
                 long perCopy = possible.amount() * multiplier;
                 if (perCopy <= 0) continue;
                 long avail = inv.extract(possible.what(), Long.MAX_VALUE, Actionable.SIMULATE);
@@ -197,7 +197,8 @@ public final class ParallelBatchCpuHelper {
             // leftover. chosenKeys is aligned 1:1 with details.getInputs() by bulkExtract.
             AEKey consumedKey = (chosenKeys != null && i < chosenKeys.length && chosenKeys[i] != null)
                     ? chosenKeys[i]
-                    : possibles[0].what();
+                    : Arrays.stream(possibles).filter(p -> p != null).map(p -> p.what()).findFirst().orElse(null);
+            if (consumedKey == null) continue;
             AEKey containerKey = input.getRemainingKey(consumedKey);
             if (containerKey != null) {
                 long count = input.getMultiplier() * (long) dispatched;

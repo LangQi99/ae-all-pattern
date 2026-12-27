@@ -42,9 +42,6 @@ repositories {
     maven { url = 'https://api.modrinth.com/maven' }
     maven { url = 'https://modmaven.dev/' }
     maven { url = 'https://maven.blamejared.com' }
-    // The public endpoint redirects binary artifacts into /releases. Pointing
-    // Gradle there directly avoids resolving only the POM without the mod JAR.
-    maven { url = 'https://maven.blakesmods.com/releases' }
     if (providers.gradleProperty('pack_infinity_extendedae_dir').isPresent()) {
         // Local-only: the pack's ExtendedAE 1.4.21 jar is not published on Modrinth.
         ivy {
@@ -262,10 +259,8 @@ dependencies {
     // Runtime-only generic JEI compatibility fixture. No Mystical Agriculture
     // classes are referenced by the implementation.
     if (project.property('runtime_mystical_agriculture').toBoolean()) {
-        // Their published POMs contain no packaging metadata, so request the
-        // binary artifacts explicitly for the development runtime fixture.
-        modRuntimeOnly "com.blakebr0.cucumber:Cucumber:${cucumber_version}@jar"
-        modRuntimeOnly "com.blakebr0.mysticalagriculture:MysticalAgriculture:${mystical_agriculture_version}@jar"
+        modRuntimeOnly "maven.modrinth:cucumber:${cucumber_version}"
+        modRuntimeOnly "maven.modrinth:mystical-agriculture:${mystical_agriculture_version}"
     }
 
     // Large-tech fixtures used by the video showcase. They remain runtime-only:
@@ -311,7 +306,7 @@ dependencies {
 
     // Packaging integration fixture: PackagedAuto + Extended Crafting bridge.
     if (project.property('runtime_packaged_addons').toBoolean()) {
-        modRuntimeOnly "com.blakebr0.cucumber:Cucumber:${cucumber_version}@jar"
+        modRuntimeOnly "maven.modrinth:cucumber:${cucumber_version}"
         modRuntimeOnly "maven.modrinth:5JMG1gql:NtEZsGjO"
         modRuntimeOnly "maven.modrinth:ugIdhQx4:JlONTeuu"
         modRuntimeOnly "maven.modrinth:qO33ACjS:OFILEfwe"
@@ -352,7 +347,7 @@ dependencies {
             modRuntimeOnly "maven.modrinth:B1CBVXHX:YSOP0G6O"           // LDLib 1.0.52.a
             modRuntimeOnly "maven.modrinth:udZtKfzP:Qm3GW128"           // Neo ECO 20.4.2
         }
-        modRuntimeOnly "com.blakebr0.cucumber:Cucumber:1.20.1-7.0.16@jar"
+        modRuntimeOnly "maven.modrinth:cucumber:xnLznSfT"               // Cucumber 1.20.1-7.0.16
         modRuntimeOnly "maven.modrinth:ugIdhQx4:JlONTeuu"               // PackagedAuto 3.4.15.46
         modRuntimeOnly "mekanism:Mekanism:${mekanism_version}:all"      // Mekanism 10.4.16.80
         modRuntimeOnly "maven.modrinth:applied-mekanistics:1.4.3"

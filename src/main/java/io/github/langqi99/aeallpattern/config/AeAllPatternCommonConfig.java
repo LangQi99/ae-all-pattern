@@ -1,5 +1,7 @@
 package io.github.langqi99.aeallpattern.config;
 
+import io.github.langqi99.aeallpattern.aggregate.IngredientPreference;
+import java.util.List;
 import net.minecraftforge.common.ForgeConfigSpec;
 
 public final class AeAllPatternCommonConfig {
@@ -16,6 +18,7 @@ public final class AeAllPatternCommonConfig {
     public static final ForgeConfigSpec.IntValue SELECTION_DISPLAY_LIMIT;
     public static final ForgeConfigSpec.IntValue AGGREGATE_RECIPE_LIMIT;
     public static final ForgeConfigSpec.IntValue TAG_EXPANSION_LIMIT;
+    public static final ForgeConfigSpec.ConfigValue<List<? extends String>> INGREDIENT_PREFERENCE;
     public static final ForgeConfigSpec.BooleanValue UNIVERSAL_PROVIDER_FALLBACK;
     public static final ForgeConfigSpec.IntValue AGGREGATE_EXPANSION_CACHE_ENTRIES;
 
@@ -54,6 +57,18 @@ public final class AeAllPatternCommonConfig {
         TAG_EXPANSION_LIMIT = builder
                 .comment("Maximum number of item alternatives expanded from one recipe ingredient tag.")
                 .defineInRange("tagExpansionLimit", 1024, 1, Integer.MAX_VALUE);
+        INGREDIENT_PREFERENCE = builder
+                .comment("Which item leads when a recipe accepts several, for example any glass.",
+                        "Entries are mod ids (minecraft) or item/fluid ids (minecraft:birch_planks).",
+                        "Exact ids beat mod ids, then the earlier entry wins. If no entry matches or the list is",
+                        "empty, crafting recipes and item tags use the alphabetically first id, as before 0.2.11,",
+                        "and other recipes the first item they list.",
+                        "Finish running crafting jobs before changing this: affected patterns get a new definition.")
+                // This overload also exists on the oldest supported Forge (47.1.25).
+                .defineListAllowEmpty(
+                        List.of("ingredientPreference"),
+                        () -> IngredientPreference.DEFAULT_ENTRIES,
+                        IngredientPreference::isValidEntry);
         UNIVERSAL_PROVIDER_FALLBACK = builder
                 .comment("Expand aggregate patterns in pattern providers of addons without a dedicated compat layer.",
                         "Children are only published when they can be written into the provider's own pattern list;",
@@ -83,6 +98,15 @@ public final class AeAllPatternCommonConfig {
             return AGGREGATE_EXPANSION_CACHE_ENTRIES.get();
         } catch (IllegalStateException notLoaded) {
             return AGGREGATE_EXPANSION_CACHE_ENTRIES.getDefault();
+        }
+    }
+
+    /** Configured ingredient preference, or the default while the config is not loaded (unit tests). */
+    public static IngredientPreference ingredientPreference() {
+        try {
+            return IngredientPreference.of(INGREDIENT_PREFERENCE.get());
+        } catch (IllegalStateException notLoaded) {
+            return IngredientPreference.of(INGREDIENT_PREFERENCE.getDefault());
         }
     }
 

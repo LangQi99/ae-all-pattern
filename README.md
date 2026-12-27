@@ -48,9 +48,9 @@ Right-click the Linker for its settings: Blocking mode, Smart batching, Auto-ret
 
 ### Aggregate Pattern controls
 
-Each Aggregate Pattern keeps its own settings. The AE-style management screen searches outputs by default. Choose Inputs, Outputs, or All to control the search scope and publish only the recipes you want. Bulk selection follows the current search scope across every page. Large catalogs use server-backed pages of 1,024 recipes by default, without limiting search or bulk selection to the current page.
+Each Aggregate Pattern keeps its own settings. The AE-style management screen searches outputs by default. Choose Inputs, Outputs, or All to control the search scope and publish only the recipes you want. Large catalogs use server-backed pages of 1,024 recipes by default; the search, **Reset manual** and **Search → Rule** always cover the whole catalog.
 
-Recipe checkboxes are stored on the physical item as recipe IDs only. The item automatically keeps whichever list is shorter—enabled recipes or disabled recipes. After a catalog refresh, removed IDs are discarded; newly added recipes follow the previous majority default and the surviving choices keep their meaning.
+Your choices are stored on the physical item as recipe IDs. Clicking a tile pins that recipe on or off; unpinned recipes follow the pattern's rules, and recipes without a matching rule are published. After a catalog refresh, removed IDs are discarded and new recipes follow the rules. Patterns from older versions keep their selection: it is carried over into pins the first time the pattern is loaded. If you put 0.2.10 or an older version back, switched-off recipes usually stay off, but rules, options of single recipes and chosen ingredients do not work there; see [known limitations](docs/product/limitations.md) for the exceptions.
 
 | Setting | Effect | Default |
 | --- | --- | :---: |
@@ -59,10 +59,32 @@ Recipe checkboxes are stored on the physical item as recipe IDs only. The item a
 | Skip durability-consuming recipes | Excludes recipes that damage an input tool; returned containers and unchanged catalysts remain valid | On |
 | Split identical items | Expands an amount of `n` into `n` independent input slots of one item each | Off |
 | Ignore output NBT/components | Matches the base output item during AE planning | On |
+| Ignore input NBT | Processing item inputs accept the same item regardless of NBT/components; the machine still has to accept it | Off |
 | Remove processing catalysts | Removes inputs identified as reusable processing catalysts | Off |
 | Item/fluid substitution | Uses AE2's native ingredient and contained-fluid substitution rules | On |
 | Remove fluids or chemicals | Independently removes fluid/chemical inputs or outputs from processing patterns | Off |
 | Swap first/last inputs | Reverses the first and last processing inputs for order-sensitive subnet setups | Off |
+
+**Rules tab.** A rule combines a search query, a scope (Outputs, Inputs or All) and an action. *Exclude* keeps matching recipes out of the pattern; *Set options* gives matching recipes their own values for the switches above. Each pattern holds up to 32 rules, and every rule shows how many recipes it matches.
+
+- Queries use the search syntax: `@mod`, `$tag` (with `*` as a wildcard, for example `$*/copper`), `=id`, `!` to negate. Several words must all match.
+- **Search → Rule** on the **Patterns** tab turns the current search into a rule. Right-click a tile to choose ingredients and set options for that recipe alone.
+- A manual pin beats an exclude rule. For options, the recipe's own value beats the last matching rule, which beats the pattern setting.
+- **Reset manual** removes the pins, including those carried over from an older version.
+
+**Choose an ingredient.** When a recipe accepts several items, for example any planks, right-click its tile and click the ingredient. The picker lists the allowed items; you choose one for this recipe or for the whole pattern. **Save** stores your choice in the pattern item. With item substitution on, AE takes the chosen item first and may use the others; with it off, the recipe uses only the chosen item, also in machines. **Automatic** removes the choice; a choice for the whole pattern or the server list then decides. Finish running jobs of a recipe before you change its ingredient.
+
+**Preferred ingredients.** Without a choice, `aggregatePattern.ingredientPreference` in the server's common config decides which item leads, for all patterns. The default `["minecraft"]` prefers vanilla items, so any glass means plain glass. Entries are mod IDs or item IDs (`minecraft:birch_planks`); item IDs beat mod IDs, then the earlier entry wins. Without a match, or with an empty list, the pattern picks as before 0.2.11, usually the first ID in alphabetical order. Finish running crafting jobs before changing it.
+
+Recipe set rules (all off by default, per pattern, also on the selection screen's settings page):
+
+| Setting | Effect | Default |
+| --- | --- | :---: |
+| Reversible recipes | Off / Keep compressing / Drop both: handles exact inverse pairs such as 9 ingots to block and back. Keep compressing keeps the many-to-one direction; 1 to 1 pairs only go with Drop both | Off |
+| Merge duplicate recipes | Merges recipes with identical inputs/outputs but different IDs, keeping the smallest recipe ID | Off |
+| Skip recipes with hidden items | Skips recipes whose output is hidden in JEI or whose whole input slot is hidden; only for patterns created from a JEI scan | Off |
+
+Recipe set rules apply after your selection, the rules tab and the per-recipe switches, every time the pattern is expanded, so they survive recipe reloads. Longer cycles (3+ recipes) are only counted, not removed. A status line in the settings shows the removed counts; excluded tiles on the selection screen are dimmed with a tooltip naming the setting. Pattern Linker and packaged-machine bindings do not apply these rules yet.
 
 ### Dynamic routing
 
@@ -85,7 +107,7 @@ The routing engine is bundled inside this mod. Thunderbolt and AE2 Lightning Tec
 
 | Component | Support |
 | --- | --- |
-| AE All Pattern | 0.2.8-beta.1 |
+| AE All Pattern | 0.2.11-beta.4 |
 | Minecraft | 1.20.1 |
 | Mod loader | Forge 47.1.25+ (build: 47.4.20) |
 | Java | 17 |
@@ -146,9 +168,9 @@ AE 全样板用于减少 AE2 自动化中重复编码、整理和维护成百上
 
 ### 聚合样板配置
 
-每张聚合样板独立保存自己的设置。AE 风格的管理界面默认搜索产物，可切换“原料”“产物”或“全部”，并只发布玩家真正需要的配方。全选和取消全选会遵循当前搜索范围，作用于所有分页中的匹配配方。大型目录默认按每页 1024 个样板由服务端分页加载，但搜索和批量选择仍作用于完整目录。
+每张聚合样板独立保存自己的设置。AE 风格的管理界面默认搜索产物，可切换“原料”“产物”或“全部”，并只发布玩家真正需要的配方。大型目录默认按每页 1024 个样板由服务端分页加载；搜索、**重置手动状态**和**搜索 → 规则**始终作用于完整目录。
 
-配方勾选状态只在实体物品中保存配方 ID，并自动在“已启用列表”和“已禁用列表”中选择较短的一边。目录刷新后，已删除的 ID 会被清理，新增配方按原有的多数默认状态处理，其余勾选语义保持不变。
+勾选结果以配方 ID 的形式保存在实体物品中。点击卡片会把该配方固定为开启或关闭；未固定的配方遵循样板的规则，没有匹配规则的配方会被发布。目录刷新后，已删除的 ID 会被清理，新增配方遵循规则。旧版本的样板会保留原有勾选：首次加载时自动转换为固定状态。换回 0.2.10 或更早版本时，已关闭的配方通常保持关闭，但规则、单个配方的选项和所选原料在旧版本中不起作用；例外情况见[已知限制](docs/product/limitations.md)。
 
 | 选项 | 作用 | 默认 |
 | --- | --- | :---: |
@@ -157,10 +179,32 @@ AE 全样板用于减少 AE2 自动化中重复编码、整理和维护成百上
 | 不编码耐久消耗配方 | 输入工具每次执行都会损失耐久时跳过；返还容器和不消耗的催化剂不受影响 | 开启 |
 | 分裂同种物品 | 数量为 `n` 的同类输入展开成 `n` 个数量为 1 的独立输入槽 | 关闭 |
 | 忽略产物 NBT/组件 | AE 规划时只匹配产物的基础物品类型 | 开启 |
+| 忽略输入 NBT | 处理样板的物品输入接受任意 NBT/组件的同种物品；机器本身仍须接受该物品 | 关闭 |
 | 移除处理配方催化剂 | 从处理样板输入中移除识别为可重复使用的催化剂 | 关闭 |
 | 物品/流体替换 | 使用 AE2 原生原料替换与容器流体替换 | 开启 |
 | 删除流体或化学品 | 分别删除处理样板的流体/化学品输入或输出 | 关闭 |
 | 输入材料首尾互换 | 交换处理样板的第一个和最后一个输入，适配重视输入顺序的子网机器 | 关闭 |
+
+**规则页。** 一条规则由搜索条件、范围（产物、原料或全部）和动作组成。“排除”使匹配的配方不进入样板；“设置选项”为匹配的配方单独设定上表中的开关。每张样板最多 32 条规则，每条规则都会显示命中的配方数量。
+
+- 条件使用搜索语法：`@模组`、`$标签`（可用 `*` 通配，例如 `$*/copper`）、`=ID`、`!` 取反；多个词必须同时匹配。
+- **样板选择**标签页的**搜索 → 规则**按钮把当前搜索变成规则。右击卡片可单独选择该配方的原料并设置选项。
+- 手动固定优先于排除规则。选项的优先级为：配方自身的值 > 最后一条匹配的规则 > 样板设置。
+- **重置手动状态**会清除所有固定状态，包括从旧版本转换来的固定。
+
+**选择原料。** 当配方的一个输入接受多种物品（例如任意木板）时，右击卡片并点击该原料，即可从允许的物品中为此配方或整张样板选择。点击**保存**后，选择会存入样板物品。开启物品替换时，AE 先使用所选物品，也可使用其他候选；关闭时，该配方只使用所选物品，机器配方也是如此。**自动**会清除选择，之后由整张样板的选择或服务端列表决定。更改原料前，请先让该配方正在进行的任务完成。
+
+**优先原料。** 没有手动选择时，由服务端通用配置中的 `aggregatePattern.ingredientPreference` 为所有样板决定首选物品。默认值 `["minecraft"]` 优先原版物品，因此“任意玻璃”会使用普通玻璃。条目可以是模组 ID 或物品 ID（`minecraft:birch_planks`）；物品 ID 优先于模组 ID，其次靠前的条目优先。没有条目匹配或列表留空时，沿用 0.2.11 之前的选择，通常是按字母顺序最靠前的 ID。修改前请先让正在进行的合成任务完成。
+
+配方集规则（默认全部关闭，按样板设置，选择界面的设置页同样可用）：
+
+| 选项 | 作用 | 默认 |
+| --- | --- | :---: |
+| 可逆配方 | 关闭 / 保留压缩 / 两者都移除：处理精确互逆的配方对（如 9 锭 ⇄ 1 块）。“保留压缩”会保留多对一的一方；1 对 1 的配方对只有“两者都移除”才会移除 | 关闭 |
+| 合并重复配方 | 合并输入输出完全相同但 ID 不同的配方，保留配方 ID 最小的一个 | 关闭 |
+| 跳过含隐藏物品的配方 | 跳过产物在 JEI 中被隐藏或整个输入槽被隐藏的配方；仅适用于 JEI 扫描生成的样板 | 关闭 |
+
+配方集规则在玩家勾选、规则页和各配方开关之后生效，每次展开样板时重新应用，配方重载后依然有效。三个及以上配方构成的更长循环只统计、不移除。设置页状态行显示被移除的数量；选择界面中被排除的配方会变暗，提示文字形如“被设置排除：重复配方”。样板连接器与封装机器绑定路径暂未应用这些规则。
 
 ### 动态配方路由
 
@@ -183,7 +227,7 @@ AE 全样板用于减少 AE2 自动化中重复编码、整理和维护成百上
 
 | 组件 | 支持情况 |
 | --- | --- |
-| AE 全样板 | 0.2.8-beta.1 |
+| AE 全样板 | 0.2.11-beta.4 |
 | Minecraft | 1.20.1 |
 | 模组加载器 | Forge 47.1.25+（编译：47.4.20） |
 | Java | 17 |
@@ -208,6 +252,7 @@ AE 全样板用于减少 AE2 自动化中重复编码、整理和维护成百上
 ## Development / 开发
 
 ```bash
+python tools/check_docs.py
 ./gradlew test
 ./gradlew runGameTestServer
 ./gradlew runClient

@@ -6,6 +6,7 @@ import io.github.langqi99.aeallpattern.machine.MachineAdapter;
 import io.github.langqi99.aeallpattern.machine.ItemHandlerTransfer;
 import io.github.langqi99.aeallpattern.recipe.RecipeCatalog;
 import io.github.langqi99.aeallpattern.recipe.RecipeFingerprint;
+import io.github.langqi99.aeallpattern.machine.RecipeSnapshots;
 import io.github.langqi99.aeallpattern.recipe.RecipeSnapshot;
 
 import java.util.*;
@@ -153,7 +154,7 @@ class MekanismItemToItemAdapter implements MachineAdapter {
                 snapshots.add(new RecipeSnapshot(recipe.getId(), input, output, fingerprint, 200));
             }
         }
-        snapshots.sort(Comparator.comparing(snapshot -> snapshot.fingerprint().stableKey()));
+        RecipeSnapshots.sortByStableKey(snapshots);
         return new RecipeCatalog(generation, snapshots, filtered);
     }
 
@@ -198,7 +199,7 @@ class MekanismItemToItemAdapter implements MachineAdapter {
                         recipe.getId(), input, output, fingerprint, recipe.getCookingTime()));
             }
         }
-        snapshots.sort(Comparator.comparing(snapshot -> snapshot.fingerprint().stableKey()));
+        RecipeSnapshots.sortByStableKey(snapshots);
         return new RecipeCatalog(generation, snapshots, filtered);
     }
 

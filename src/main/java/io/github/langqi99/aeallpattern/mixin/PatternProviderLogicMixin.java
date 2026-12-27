@@ -13,8 +13,11 @@ import io.github.langqi99.aeallpattern.aggregate.AggregatePatternExpander;
 import io.github.langqi99.aeallpattern.aggregate.AggregatePatternMarkerDetails;
 import io.github.langqi99.aeallpattern.aggregate.AggregateProviderRefreshService;
 import io.github.langqi99.aeallpattern.compat.TechStartPatternCompat;
+import io.github.langqi99.aeallpattern.registry.ModDataComponents;
 import java.util.List;
+import java.util.OptionalInt;
 import java.util.Set;
+import net.minecraft.nbt.Tag;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -73,13 +76,23 @@ public abstract class PatternProviderLogicMixin {
                 if (expanded.isEmpty()) {
                     // Cold expansions of large aggregates are spread across ticks with a tiny
                     // budget; the callback re-runs this refresh once the complete list is ready.
+                    Tag selection = ModDataComponents.getAggregatePatternSelectionTag(stack);
+                    OptionalInt selectionHash = ModDataComponents.getAggregatePatternSelectionHash(stack);
                     expanded = AggregatePatternExpander.expandScheduled(
                             stack, level, this::aeallpattern$rerunUpdatePatterns);
+                    // Expanding stored the selection for older versions, and an idle chunk is not saved by itself.
+                    if (selection != ModDataComponents.getAggregatePatternSelectionTag(stack)
+                            || !selectionHash.equals(ModDataComponents.getAggregatePatternSelectionHash(stack))) {
+                        host.saveChanges();
+                    }
                 }
                 if (expanded.isEmpty()) {
                     var decoded = PatternDetailsHelper.decodePattern(stack, level);
-                    // A fully deselected aggregate decodes to a placeholder marker: it keeps the
-                    // slot valid but must never reach the network as a real pattern.
+                    // A fully deselected aggregate decodes to a placeholder marker, and so does one
+                    // whose rule-filtered children are still pending: it keeps the slot valid but
+                    // must never reach the network. A pending one needs no extra work here: the
+                    // expandScheduled call above already registered the refresh that republishes
+                    // the filtered children once the expansion completes.
                     if (decoded instanceof AggregatePatternMarkerDetails marker && marker.isPlaceholder()) {
                         continue;
                     }
@@ -93,6 +106,7 @@ public abstract class PatternProviderLogicMixin {
         for (IPatternDetails pattern : patterns) {
             for (IPatternDetails.IInput input : pattern.getInputs()) {
                 for (var possibleInput : input.getPossibleInputs()) {
+                    if (possibleInput == null) continue;
                     patternInputs.add(possibleInput.what().dropSecondary());
                 }
             }

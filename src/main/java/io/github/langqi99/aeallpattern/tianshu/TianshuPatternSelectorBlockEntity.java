@@ -1,6 +1,7 @@
 package io.github.langqi99.aeallpattern.tianshu;
 
 import appeng.api.networking.IGrid;
+import appeng.api.networking.IGridNodeListener;
 import appeng.api.networking.IManagedGridNode;
 import appeng.api.util.AECableType;
 import appeng.blockentity.grid.AENetworkBlockEntity;
@@ -38,6 +39,40 @@ public final class TianshuPatternSelectorBlockEntity extends AENetworkBlockEntit
                 .setTagName("tianshu_pattern_selector")
                 .setVisualRepresentation(ModBlocks.TIANSHU_PATTERN_SELECTOR.get())
                 .setIdlePowerUsage(IDLE_POWER_USAGE);
+    }
+
+    @Override
+    public void onMainNodeStateChanged(IGridNodeListener.State reason) {
+        TianshuRoutingPolicies.invalidateRouters();
+        super.onMainNodeStateChanged(reason);
+    }
+
+    @Override
+    public void onReady() {
+        TianshuRoutingPolicies.invalidateRouters();
+        super.onReady();
+        TianshuRoutingPolicies.invalidateRouters();
+    }
+
+    @Override
+    public void setRemoved() {
+        TianshuRoutingPolicies.invalidateRouters();
+        super.setRemoved();
+        TianshuRoutingPolicies.invalidateRouters();
+    }
+
+    @Override
+    public void clearRemoved() {
+        TianshuRoutingPolicies.invalidateRouters();
+        super.clearRemoved();
+        TianshuRoutingPolicies.invalidateRouters();
+    }
+
+    @Override
+    public void onChunkUnloaded() {
+        TianshuRoutingPolicies.invalidateRouters();
+        super.onChunkUnloaded();
+        TianshuRoutingPolicies.invalidateRouters();
     }
 
     @Override

@@ -23,8 +23,6 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 @Mixin(targets = "com.glodblock.github.extendedae.common.tileentities.matrix.TileAssemblerMatrixPattern",
         remap = false)
 public abstract class ExtendedAeAssemblerMatrixPatternMixin {
-    @Unique private boolean aeallpattern$rerunning;
-
     @Inject(method = "updatePatterns",
             at = @At(value = "INVOKE",
                     target = "Lappeng/api/networking/crafting/ICraftingProvider;"
@@ -41,7 +39,7 @@ public abstract class ExtendedAeAssemblerMatrixPatternMixin {
                 return;
             }
             patterns.removeIf(AggregatePatternMarkerDetails.class::isInstance);
-            Runnable rerun = aeallpattern$rerunning ? null : this::aeallpattern$rerunUpdatePatterns;
+            Runnable rerun = this::aeallpattern$rerunUpdatePatterns;
             AggregateProviderExpansion.expandSlots(inventory, level, rerun, pattern -> {
                 if (pattern instanceof IMolecularAssemblerSupportedPattern) {
                     patterns.add(pattern);
@@ -54,13 +52,10 @@ public abstract class ExtendedAeAssemblerMatrixPatternMixin {
 
     @Unique
     private void aeallpattern$rerunUpdatePatterns() {
-        aeallpattern$rerunning = true;
         try {
             Reflect.invoke(this, "updatePatterns");
         } catch (ReflectiveOperationException | RuntimeException error) {
             CompatLog.warnOnce(getClass(), "Could not refresh assembler-matrix patterns", error);
-        } finally {
-            aeallpattern$rerunning = false;
         }
     }
 }

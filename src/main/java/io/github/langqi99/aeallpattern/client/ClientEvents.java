@@ -69,6 +69,9 @@ public final class ClientEvents {
                 && !ProductionScreenSmokeTest.tick(minecraft)) {
             return;
         }
+        if (screenSmoke && !IngredientMenuClientTest.tick(minecraft)) {
+            return;
+        }
         if (!screenSmoke && !(minecraft.screen instanceof net.minecraft.client.gui.screens.TitleScreen)) {
             return;
         }

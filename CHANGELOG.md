@@ -1,6 +1,27 @@
 # Changelog
 
-## Unreleased
+## 0.2.11-beta.4 - 2026-12-27
+
+- Finish running crafting jobs before updating: patterns whose leading ingredient changes get a new definition, and a running job can lose its pattern. With `aggregatePattern.ingredientPreference = []` nearly every recipe keeps its old ingredient. From an earlier 0.2.11 beta, patterns with a "Set options" rule or with options for single recipes are published anew as well. Saved patterns, selections and catalogs stay valid.
+- Aggregate patterns lead with a sensible ingredient when a recipe accepts several. The new config list `aggregatePattern.ingredientPreference` (mod IDs or item IDs, default `["minecraft"]`) replaces the alphabetical choice, which picked Bifrost glass for any glass. Recipes without a match usually keep the old choice. The management screen, the search and the rules show the ingredient the pattern uses, and a changed list takes effect without a restart (LangQi99/ae-all-pattern#53).
+- Choose an ingredient in the pattern itself: right-click a recipe in the management screen, click an ingredient that allows several items and pick one, for this recipe or for the whole pattern. The choice is saved in the pattern item and beats the config list. Of several picks for the whole pattern, a recipe uses the latest one it accepts. With item substitution on, AE takes the chosen item first; with it off, the recipe uses only that item, also in machines.
+- Aggregate patterns: new **Rules** tab. A rule matches recipes by search query and either excludes them or gives them their own encoding options; right-clicking a tile sets options for that recipe alone. Manual pins beat rules, rules also cover recipes added by a later reload or pack update, and each pattern holds up to 32 rules. The existing selection of saved patterns is carried over into pins.
+- Recipes you switched off stay off when you put an older version back, be it 0.2.10 or the original mod, and what you switch there counts when you return. Rules, options of single recipes and chosen ingredients work only from 0.2.11 on. The known limitations list the exceptions.
+- Fix old recipes being published when a catalog was replaced while a pattern was still expanding in the background.
+- The leading ingredient of a tag stays the same after a restart on Forge 47.1.36 to 47.2.5, which load tags in a random order.
+- Aggregate search: `*` works as a wildcard in tags, for example `$*/copper`.
+- Fix a crash and missing recipes when a pattern reports an empty (`null`) input candidate. One such recipe stopped the provider from publishing every recipe after it, and with item substitution on it could crash the server when a chunk loaded or during crafting (seen with AE2 and Advanced AE pattern providers, LangQi99/ae-all-pattern#52).
+- Fix recipes that were switched off being published again after a restart. KubeJS numbers recipes of the same product anew on every load, and some items carry changing NBT; the world-entry rescan then took such a recipe for a new one and dropped its manual state and options. A rescan now recognizes the recipes it already knows and keeps them. A catalog that is empty or cannot be read no longer drops them either.
+- Network protocol 6 carries the rules and the ingredient choices. Update clients and servers together.
+- Documentation: refresh the support matrix, limitations, troubleshooting and roadmap, list every page in the documentation index, and check links and version tables in CI.
+
+## 0.2.10-beta.1 - 2026-12-11
+
+- Aggregate patterns: three optional recipe set rules per pattern (all off by default): "Reversible recipes" (Off / Keep compressing / Drop both), "Merge duplicate recipes" (keeps the smallest recipe ID) and "Skip recipes with hidden items" (JEI scans only). They apply after the selection and per-recipe switches on every expansion, longer cycles (3+ recipes) are only counted, and the settings show a status line while the selection screen dims excluded recipes with a tooltip. Pattern Linker and packaged-machine bindings are not covered yet (LangQi99/ae-all-pattern#40, LangQi99/ae-all-pattern#39).
+- Aggregate patterns with a recipe set rule no longer stall the server tick when their cache is cold (after `/reload` or a restart): they expand in the background across ticks and are briefly not orderable until the filtered children are ready; providers never publish unfiltered partial recipe lists, and addon providers (Adv, Stable, Pigmee, AE2CS, ExtendedAE assembler matrix) now republish after a cold expansion. The pattern editor cannot unwrap such a pattern while it is still expanding. On pattern providers that the universal fallback reports as unsupported, such an aggregate stays unorderable after a restart or `/reload` until the pattern is re-inserted or its chunk reloads.
+- Performance: Pattern Linker bindings are indexed by anchor, the active Tianshu router is cached per grid, adapter recipe sort keys are hashed once per recipe, provider refresh tracking is identity-based, aggregate search queries are parsed once per request, and the Linker dispatch queue is compacted in one pass with a cached busy check.
+
+## 0.2.9-beta.1 - 2026-12-09
 
 - Restore Aggregate Pattern recipes in ME Packaging Providers after a restart or chunk reload, and update loaded providers when a catalog is replaced.
 - World-entry rescans now use the same workstation mapping as a first scan, and keep the saved catalog when the recipe viewer cannot find or read the machine's recipes.

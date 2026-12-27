@@ -34,13 +34,13 @@ git worktree add -b mc/1.20.1 ../ae-all-pattern-1.20.1 origin/main
 
 不要整分支硬合并后批量解决冲突；这种做法容易把客户端 API、NBT 格式和依赖版本混在一起。纯 Java policy/test 可以复用，MC 集成层必须按版本改写。
 
-完整的主辅关系、版本差异、同步步骤、反向热修复和发布门禁见 [Minecraft 1.21.1 与 1.20.1 并行开发规范](dual-version-development.md)。当前分支已经实现 1.20.1，但在平台发布完成前仍属于待发布版本；实际状态以支持矩阵为准。
+完整的主辅关系、版本差异、同步步骤、反向热修复和发布门禁见 [Minecraft 1.21.1 与 1.20.1 并行开发规范](dual-version-development.md)。1.20.1 已经发布；各项功能的实际状态以[支持矩阵](../product/support-matrix.md)为准。
 
 ## 发布文件名
 
 一个 GitHub Release 可以包含多个版本，但文件名必须显式包含版本和加载器，例如：
 
 ```text
-aeallpattern-1.21.1-neoforge-0.1.0.jar
-aeallpattern-1.20.1-forge-0.1.0.jar
+aeallpattern-1.21.1-neoforge-<version>.jar
+aeallpattern-1.20.1-forge-<version>.jar
 ```

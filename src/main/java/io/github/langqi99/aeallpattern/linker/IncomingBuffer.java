@@ -37,9 +37,32 @@ public final class IncomingBuffer {
     /** Outstanding work per binding and recipe, for O(1) "other recipe in flight?" checks. */
     private final java.util.Map<UUID, java.util.Map<String, Integer>> workByPattern = new java.util.HashMap<>();
     private final java.util.Map<UUID, AdaptiveDispatchBudget> dispatchBudgets = new java.util.HashMap<>();
+    /** In-flight crafts per binding, kept in sync with {@link #pending}: the blocking-mode busy set. */
+    private final java.util.Map<UUID, Integer> pendingByBinding = new java.util.HashMap<>();
+    /** Bumped on every change to the state {@link #canAccept} reads, so callers can cache its answers. */
+    private int workVersion;
     private int idleCheckCursor;
 
     public void resetDispatchBudgets() { dispatchBudgets.clear(); }
+
+    /** Changes whenever any {@link #canAccept} answer may have changed. */
+    public int workVersion() {
+        return workVersion;
+    }
+
+    /**
+     * Whether {@link #canAccept(UUID, String, boolean)} holds for at least one of {@code patternKeys},
+     * in O(1) instead of one check per key.
+     */
+    public boolean canAcceptAny(UUID bindingId, java.util.Set<String> patternKeys, boolean parallel) {
+        if (patternKeys.isEmpty()) return false;
+        int work = workCount.getOrDefault(bindingId, 0);
+        if (work >= MAX_CRAFTS_PER_MACHINE) return false;
+        if (!parallel) return work == 0;
+        var patterns = workByPattern.get(bindingId);
+        if (patterns == null || patterns.isEmpty()) return true;
+        return patterns.size() == 1 && patternKeys.contains(patterns.keySet().iterator().next());
+    }
 
     public boolean canAccept(UUID bindingId, String patternKey, boolean parallel) {
         int work = workCount.getOrDefault(bindingId, 0);
@@ -63,11 +86,13 @@ public final class IncomingBuffer {
     }
 
     private void incrementWork(UUID bindingId, String patternKey) {
+        workVersion++;
         workCount.merge(bindingId, 1, Integer::sum);
         workByPattern.computeIfAbsent(bindingId, ignored -> new java.util.HashMap<>()).merge(patternKey, 1, Integer::sum);
     }
 
     private void decrementWork(UUID bindingId, String patternKey) {
+        workVersion++;
         Integer count = workCount.get(bindingId);
         if (count == null || count <= 1) {
             workCount.remove(bindingId);
@@ -124,14 +149,28 @@ public final class IncomingBuffer {
         if (queue.isEmpty() || !settings.dispatchesOn(linkerLevel.getGameTime())) {
             return changed;
         }
+        // Dispatched entries are dropped in one pass afterwards, and their pending crafts appended
+        // in dispatch order, so the busy check below still sees the pending set of the tick start.
+        java.util.BitSet dispatched = new java.util.BitSet();
+        List<PendingCraft> started = new ArrayList<>();
+        try {
+            changed |= dispatchQueue(linkerLevel, linker, settings, budget, dispatched, started);
+        } finally {
+            removeMarked(queue, dispatched);
+            started.forEach(this::addPending);
+        }
+        return changed;
+    }
 
+    private boolean dispatchQueue(ServerLevel linkerLevel, PatternLinkerBlockEntity linker,
+            LinkerDispatchSettings settings, int budget, java.util.BitSet dispatched, List<PendingCraft> started) {
+        boolean changed = false;
         var options = linker.getOperationOptions();
         // Counted per machine and recipe: each recipe ramps on its own (see AdaptiveDispatchBudget).
         java.util.Map<RampKey, Integer> accepted = new java.util.HashMap<>();
         java.util.Set<UUID> blocked = new java.util.HashSet<>();
         java.util.Set<RampKey> blockedRamps = new java.util.HashSet<>();
-        java.util.Set<UUID> busy = options.allowsParallelQueue() ? java.util.Set.of()
-                : pending.stream().map(PendingCraft::bindingId).collect(java.util.stream.Collectors.toSet());
+        boolean serial = !options.allowsParallelQueue();
         int attempts = 0;
         for (int index = 0; index < queue.size() && attempts < budget; index++) {
             BufferedInput buffered = queue.get(index);
@@ -140,7 +179,7 @@ public final class IncomingBuffer {
             RampKey rampKey = new RampKey(buffered.bindingId, buffered.patternKey);
             if (blocked.contains(buffered.bindingId)
                     || accepted.getOrDefault(rampKey, 0) >= limit) continue;
-            if (busy.contains(buffered.bindingId)) continue;
+            if (serial && pendingByBinding.containsKey(buffered.bindingId)) continue;
             Optional<BindingRecord> binding =
                     BindingSavedData.get(linkerLevel.getServer()).find(buffered.bindingId);
             if (binding.isEmpty()) {
@@ -174,8 +213,8 @@ public final class IncomingBuffer {
                 continue;
             }
 
-            queue.remove(index--);
-            pending.add(new PendingCraft(
+            dispatched.set(index);
+            started.add(new PendingCraft(
                     record.bindingId(),
                     buffered.patternKey,
                     buffered.output,
@@ -196,6 +235,33 @@ public final class IncomingBuffer {
     private record RampKey(UUID bindingId, String patternKey) {
     }
 
+    /**
+     * Removes the entries at the marked indices in one pass, keeping the others in order; same
+     * result as {@code remove(index--)} for each marked entry during an in-order scan.
+     */
+    static <T> void removeMarked(List<T> list, java.util.BitSet marked) {
+        int first = marked.nextSetBit(0);
+        if (first < 0 || first >= list.size()) {
+            return;
+        }
+        int write = first;
+        for (int read = first + 1; read < list.size(); read++) {
+            if (!marked.get(read)) {
+                list.set(write++, list.get(read));
+            }
+        }
+        list.subList(write, list.size()).clear();
+    }
+
+    private void addPending(PendingCraft craft) {
+        pending.add(craft);
+        pendingByBinding.merge(craft.bindingId, 1, Integer::sum);
+    }
+
+    private void forgetPending(UUID bindingId) {
+        pendingByBinding.computeIfPresent(bindingId, (key, value) -> value <= 1 ? null : value - 1);
+    }
+
     public List<ItemStack> recoverableDrops() {
         List<ItemStack> drops = new ArrayList<>();
         queue.forEach(input -> input.inputs.forEach(stack -> drops.add(stack.copy())));
@@ -214,9 +280,11 @@ public final class IncomingBuffer {
                 .forEach(recovered::add);
         queue.removeIf(input -> input.bindingId.equals(bindingId));
         pending.removeIf(craft -> craft.bindingId.equals(bindingId));
+        pendingByBinding.remove(bindingId);
         recoveredOutputs.removeIf(output -> output.bindingId.equals(bindingId));
         workCount.remove(bindingId);
         workByPattern.remove(bindingId);
+        workVersion++;
         dispatchBudgets.remove(bindingId);
         return List.copyOf(recovered);
     }
@@ -224,9 +292,11 @@ public final class IncomingBuffer {
     public void clear() {
         queue.clear();
         pending.clear();
+        pendingByBinding.clear();
         recoveredOutputs.clear();
         workCount.clear();
         workByPattern.clear();
+        workVersion++;
         dispatchBudgets.clear();
     }
 
@@ -308,7 +378,7 @@ public final class IncomingBuffer {
             ItemStack output = parseStack(tag.get("Output"));
             if (!output.isEmpty() && tag.hasUUID("BindingId")) {
                 UUID bindingId = tag.getUUID("BindingId");
-                pending.add(new PendingCraft(
+                addPending(new PendingCraft(
                         bindingId,
                         tag.getString("PatternKey"),
                         output,
@@ -419,6 +489,7 @@ public final class IncomingBuffer {
                     .orElse(true);
             if (release) {
                 decrementWork(craft.bindingId, craft.patternKey);
+                forgetPending(craft.bindingId);
             }
             return release;
         });
@@ -429,6 +500,7 @@ public final class IncomingBuffer {
                     return false;
                 }
                 decrementWork(craft.bindingId, craft.patternKey);
+                forgetPending(craft.bindingId);
                 return true;
             });
         }

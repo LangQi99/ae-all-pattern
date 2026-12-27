@@ -1,11 +1,14 @@
 package io.github.langqi99.aeallpattern.aggregate;
 
 import com.mojang.serialization.Codec;
+import com.mojang.serialization.DataResult;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 import net.minecraft.network.FriendlyByteBuf;
 import io.github.langqi99.aeallpattern.network.FriendlyStreamCodec;
 
@@ -25,10 +28,23 @@ public record AggregatePatternSelection(boolean inverted, List<String> ids) {
     public static final AggregatePatternSelection ALL_ENABLED = new AggregatePatternSelection(false, List.of());
     public static final AggregatePatternSelection NONE_ENABLED = new AggregatePatternSelection(true, List.of());
 
-    public static final Codec<AggregatePatternSelection> CODEC = RecordCodecBuilder.create(instance -> instance.group(
-            Codec.BOOL.optionalFieldOf("inverted", false).forGetter(AggregatePatternSelection::inverted),
-            Codec.STRING.listOf().optionalFieldOf("ids", List.of()).forGetter(AggregatePatternSelection::ids)
-    ).apply(instance, AggregatePatternSelection::new));
+    private record Raw(boolean inverted, List<String> ids) {
+    }
+
+    /** Decoding rejects invalid ids with an error result instead of throwing. */
+    public static final Codec<AggregatePatternSelection> CODEC = RecordCodecBuilder.<Raw>create(
+            instance -> instance.group(
+                    Codec.BOOL.optionalFieldOf("inverted", false).forGetter(Raw::inverted),
+                    Codec.STRING.listOf().optionalFieldOf("ids", List.of()).forGetter(Raw::ids)
+            ).apply(instance, Raw::new)).comapFlatMap(
+            raw -> {
+                try {
+                    return DataResult.success(new AggregatePatternSelection(raw.inverted, raw.ids));
+                } catch (IllegalArgumentException error) {
+                    return DataResult.error(error::getMessage);
+                }
+            },
+            selection -> new Raw(selection.inverted, selection.ids));
 
     public static final FriendlyStreamCodec<AggregatePatternSelection> STREAM_CODEC =
             FriendlyStreamCodec.of(AggregatePatternSelection::encode, AggregatePatternSelection::decode);
@@ -113,10 +129,12 @@ public record AggregatePatternSelection(boolean inverted, List<String> ids) {
             return inverted ? NONE_ENABLED : ALL_ENABLED;
         }
 
+        // Not isEnabled: a list lookup per recipe is slow with thousands of ids.
+        Set<String> listed = new HashSet<>(ids);
         List<String> enabled = new ArrayList<>();
         List<String> disabled = new ArrayList<>();
         for (String patternId : current) {
-            (isEnabled(patternId) ? enabled : disabled).add(patternId);
+            (inverted == listed.contains(patternId) ? enabled : disabled).add(patternId);
         }
         if (enabled.size() < disabled.size()) {
             return new AggregatePatternSelection(true, enabled);

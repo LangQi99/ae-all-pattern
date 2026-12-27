@@ -80,7 +80,8 @@ public final class AggregateSmartDoubling {
             IPatternDetails details = entry.getKey();
             long total = entry.getValue();
             if (!(details instanceof AggregatePatternDetails aggregate) || total <= 1
-                    || !(aggregate.delegate() instanceof AEProcessingPattern processing)) {
+                    || !(aggregate.delegate() instanceof AEProcessingPattern processing)
+                    || reusesOutput(aggregate)) {
                 result.merge(details, total, Long::sum);
                 continue;
             }
@@ -103,6 +104,22 @@ public final class AggregateSmartDoubling {
             splitCrafts(result, aggregate, total, limit, providerCount);
         }
         return changed ? result : crafts;
+    }
+
+    /** A run may supply the next one's input. A single batch would require all seeds up front. */
+    private static boolean reusesOutput(AggregatePatternDetails aggregate) {
+        var outputs = aggregate.getOutputs();
+        for (var input : aggregate.getInputs()) {
+            for (var candidate : input.getPossibleInputs()) {
+                if (candidate == null) continue;
+                for (var output : outputs) {
+                    if (output != null && output.what().equals(candidate.what())) {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
     }
 
     /**

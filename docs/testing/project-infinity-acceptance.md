@@ -104,7 +104,8 @@ Neo ECO pattern bus, PackagedAuto packaging provider, Crazy Pattern Provider, ME
 | B2 | Second child crafts | Order child 2 (not the first) | Job runs to completion | | |
 | B3 | MEGA pattern provider (Task N4, verified only against bytecode) | Insert an aggregate into a MEGA Pattern Provider | Accepted by the slot filter and children published | | |
 | B4 | EAEP 1.6.3 Super Assembler Matrix (Task N1, unit tests against fakes only) | Hybrid Core holding one aggregate, matrix formed | Child patterns appear in the matrix, can be crafted; no duplicate child (the wrapped aggregate marker is dropped, Task N1 follow-up) | | |
-| B5 | mae2 and EAEP TAIL injectors after the HEAD-cancel removal (Task N3) | Provider with an aggregate next to a mae2 pattern P2P and an EAEP Mirror provider | Pattern sync / P2P refresh still works, children still published. EAEP smart doubling (TAIL injector, now active after N3) sets scaling on shared cached aggregate children, so the last-updated provider's setting applies to every provider holding that aggregate | | |
+| B5 | mae2 and EAEP TAIL injectors after the HEAD-cancel removal (Task N3) | Provider with an aggregate next to a mae2 pattern P2P and an EAEP Mirror provider | Pattern sync / P2P refresh still works, children still published. Refreshing one provider leaves the other providers' Smart Doubling settings intact. | | |
+| B6 | EAEP Smart Doubling for aggregate processing patterns | Order 64 stone through AE2 and Tianshu with a single AE2 provider and no batch limit. Repeat with doubling off on a second provider offering the same pattern. | Each planner requests a single batch of 64 when enabled. Both use single crafts when any provider disables doubling. Recipes that feed an output back into the same recipe stay unscaled. | | |
 
 ### C. Persistence
 

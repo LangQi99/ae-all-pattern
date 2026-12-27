@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- ExtendedAE Plus Smart Doubling can group aggregate crafts into a single batch when all providers holding the pattern allow it. A request for 64 items can run as one 64x craft.
+- ExtendedAE Plus Smart Doubling can group aggregate crafts into a single batch when all providers holding the pattern allow it. AE2 and Tianshu can both plan a request for 64 items as one 64x craft. Recipes that reuse an output as an input stay unscaled so one seed can supply successive runs.
 
 ## 0.2.11-beta.4 - 2026-12-27
 

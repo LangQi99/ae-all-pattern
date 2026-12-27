@@ -10,6 +10,7 @@ import appeng.core.definitions.AEParts;
 import appeng.menu.MenuOpener;
 import appeng.menu.locator.MenuLocators;
 import appeng.menu.me.crafting.CraftConfirmMenu;
+import com.mojang.blaze3d.platform.NativeImage;
 import io.github.langqi99.aeallpattern.AeAllPattern;
 import io.github.langqi99.aeallpattern.config.AeAllPatternClientConfig;
 import io.github.langqi99.aeallpattern.registry.ModBlocks;
@@ -19,6 +20,7 @@ import java.util.concurrent.CompletableFuture;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Screenshot;
 import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.world.item.Items;
@@ -87,8 +89,7 @@ final class ProductionScreenSmokeTest {
                         var menu = (CraftConfirmMenu) player.containerMenu;
                         require(((CraftConfirmRoutingMenu) menu).aeallpattern$isRoutingAvailable(),
                                 "Router unavailable before planning on the server");
-                        require(menu.planJob(AEItemKey.of(Items.EMERALD), 1,
-                                CalculationStrategy.REPORT_MISSING_ITEMS), "Could not start the test order");
+                        require(orderOne(menu, AEItemKey.of(Items.EMERALD)), "Could not start the test order");
                         return null;
                     });
                 }
@@ -151,6 +152,7 @@ final class ProductionScreenSmokeTest {
             if (ticks == 140) {
                 require(AeAllPatternClientConfig.shortMissingMessage(), "The button did not choose the short message");
                 require(!listsMissingItem(minecraft), "The short message left the list of missing ingredients active");
+                requireVisibleMessage(minecraft);
                 Screenshot.grab(minecraft.gameDirectory, "aap-short-missing.png", minecraft.getMainRenderTarget(),
                         message -> AeAllPattern.LOGGER.info("Short message screenshot: {}", message.getString()));
                 shortMissingButton().onPress();
@@ -164,6 +166,20 @@ final class ProductionScreenSmokeTest {
             return ticks >= 160;
         } catch (ReflectiveOperationException e) {
             throw new IllegalStateException("Routing screen Mixin was not applied", e);
+        }
+    }
+
+    /** Finds planJob by its name: AE2 takes the amount as an int, UELM as a long. */
+    private static boolean orderOne(CraftConfirmMenu menu, AEItemKey what) {
+        try {
+            for (var method : CraftConfirmMenu.class.getMethods()) {
+                if (method.getName().equals("planJob")) {
+                    return (boolean) method.invoke(menu, what, 1, CalculationStrategy.REPORT_MISSING_ITEMS);
+                }
+            }
+            return false;
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException("Could not start the test order", e);
         }
     }
 
@@ -182,6 +198,35 @@ final class ProductionScreenSmokeTest {
         screen.drawFG(new GuiGraphics(minecraft, minecraft.renderBuffers().bufferSource()),
                 screen.getGuiLeft(), screen.getGuiTop(), x, y);
         return screen.getStackUnderMouse(x, y) != null;
+    }
+
+    /** The box of the short message is on the screen and leaves every button of AE free. */
+    private static void requireVisibleMessage(Minecraft minecraft) {
+        try (NativeImage image = Screenshot.takeScreenshot(minecraft.getMainRenderTarget())) {
+            double scale = minecraft.getWindow().getGuiScale();
+            require(boxPixels(image, 0, 0, image.getWidth(), image.getHeight()) > 0, "The short message is not drawn");
+            for (var child : screen.children()) {
+                if (child instanceof AbstractWidget widget && widget.visible) {
+                    require(boxPixels(image, (int) (widget.getX() * scale), (int) (widget.getY() * scale),
+                                    (int) (widget.getWidth() * scale), (int) (widget.getHeight() * scale)) == 0,
+                            "The short message covers " + widget.getMessage().getString());
+                }
+            }
+        }
+    }
+
+    private static int boxPixels(NativeImage image, int left, int top, int width, int height) {
+        // NativeImage swaps red and blue.
+        int color = Integer.reverseBytes(ShortMissingMessage.BOX_COLOR) >>> 8 | 0xFF000000;
+        int count = 0;
+        for (int y = Math.max(0, top); y < Math.min(image.getHeight(), top + height); y++) {
+            for (int x = Math.max(0, left); x < Math.min(image.getWidth(), left + width); x++) {
+                if (image.getPixelRGBA(x, y) == color) {
+                    count++;
+                }
+            }
+        }
+        return count;
     }
 
     private static void require(boolean condition, String message) {

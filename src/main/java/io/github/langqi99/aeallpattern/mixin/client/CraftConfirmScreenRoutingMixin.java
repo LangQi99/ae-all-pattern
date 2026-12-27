@@ -46,11 +46,11 @@ public abstract class CraftConfirmScreenRoutingMixin extends AEBaseScreen<CraftC
     private static final int AEALLPATTERN_PANEL_WIDTH = 184;
     @Unique
     private static final int AEALLPATTERN_PANEL_HEIGHT = 154;
-    /** Center of AE's 3 x 5 table; some AE2 builds append rows below it. */
+    /** Where AE's table starts; it has three columns, and a cell with its border measures 68 x 23 px. */
     @Unique
-    private static final int AEALLPATTERN_TABLE_CENTER_X = 111;
+    private static final int AEALLPATTERN_TABLE_X = 9;
     @Unique
-    private static final int AEALLPATTERN_TABLE_CENTER_Y = 76;
+    private static final int AEALLPATTERN_TABLE_Y = 19;
 
     @Unique
     private RoutingOptionButton aeallpattern$routeButton;
@@ -127,8 +127,11 @@ public abstract class CraftConfirmScreenRoutingMixin extends AEBaseScreen<CraftC
         // Drawing an empty table makes AE forget the hovered item, so no tooltip and no recipe key
         // of a viewer reaches the hidden list.
         original.call(table, graphics, mouseX, mouseY, List.of(), scroll);
+        // AE2 shows five rows, UELM two or more depending on its terminal style: with nothing to list,
+        // the number of rows "off-screen" is minus the number of rows shown.
+        int rows = -table.getScrollableRows(0);
         ShortMissingMessage.draw(graphics, font, aeallpattern$routingMenu().aeallpattern$getRequestedStack(),
-                AEALLPATTERN_TABLE_CENTER_X, AEALLPATTERN_TABLE_CENTER_Y);
+                new Rect2i(AEALLPATTERN_TABLE_X, AEALLPATTERN_TABLE_Y, 3 * 68, rows * 23));
     }
 
     @ModifyArg(

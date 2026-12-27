@@ -45,7 +45,8 @@ its own (its *accepted* items). A recipe that accepts its own product is none.
 Two conversions are a pair when each accepts the product of the other, and
 
 - if both accept a single item: the amounts cancel out, exactly as before (this includes *18 → 2* against
-  *1 → 9*, and *1 → 1* pairs, which only Drop both removes);
+  *1 → 9*, and *1 → 1* pairs, which only Drop both removes; *1 → 1* variant swaps, which
+  accept several items, are never removed);
 - otherwise: one takes exactly what the other gives, in both directions, and the two amounts differ.
 
 What happens to a pair does not change: Keep compressing drops the recipe that yields more than it takes,
@@ -57,7 +58,9 @@ Measured with the saved crafting table recipes of a Project Infinity world (13,2
 substitution on): 77 more unpacking recipes are recognized, all *1 → 9*, for example iron, gold, diamond,
 emerald and lapis blocks. `minecraft:quartz_slab` stays; with approach B vanilla alone would lose four slab
 recipes. The analysis of this catalog takes about 55 ms instead of 40 ms, once per expansion. With item
-substitution off every slot has one item, so nothing changes.
+substitution off every slot of a crafting table recipe has one item, so nothing changes for these recipes.
+Input slots of machine (processing) recipes keep all accepted items until the player picks one in the
+ingredient menu, so the rule applies to them with substitution off as well.
 
 ## Part 2: the short message
 
@@ -92,6 +95,9 @@ substitution off every slot has one item, so nothing changes.
 - On the client, the call that draws the table gets an empty list. AE2 then also forgets the entry under the
   mouse, so no tooltip and no recipe key work on a hidden item. The message is drawn in a box of its own,
   which stays readable with dark resource packs.
+- The box is centered on the table and never higher than it. AE2 always shows five rows; UELM lets the
+  player choose and starts with two, right above the CPU button. Where the space is too low, the hint is
+  left out first, then the end of a long item name.
 - The hook wraps the call (`@WrapOperation`) instead of replacing it. In Project Infinity, AE2 Crafting Time
   changes an argument of the same call, and Applied Enhancements, Neo ECO and ExtendedAE Plus add to the
   same screen; none of them uses a sync field in this menu.
@@ -102,4 +108,5 @@ substitution off every slot has one item, so nothing changes.
 
 - Unit tests for the rule, for the text of the message and for the config default.
 - GameTests for the synchronized order and for the rule on real recipes that accept several items.
-- The production client test in CI opens the real screen, switches the message on and off and keeps a picture.
+- The production client test in CI runs with AE2 and with UELM: it opens the real screen, switches the message
+  on and off, checks that the box is drawn and covers no button, and keeps a picture.

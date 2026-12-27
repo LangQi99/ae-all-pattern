@@ -5,6 +5,7 @@ import appeng.api.stacks.GenericStack;
 import java.util.List;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.renderer.Rect2i;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.FormattedCharSequence;
 import org.jetbrains.annotations.Nullable;
@@ -16,8 +17,26 @@ public final class ShortMissingMessage {
     private static final int LINE_HEIGHT = 11;
     private static final int PADDING = 6;
     private static final int GAP = 4;
+    static final int BOX_COLOR = 0xFF3B2510;
 
     private ShortMissingMessage() {
+    }
+
+    /** What the box says: the sentence with the ordered item, and below it how to get the list back. */
+    record Lines<T>(List<T> message, List<T> hint) {
+        /** Leaves out the hint, and then the end of a long name, when the box would be higher than the table. */
+        static <T> Lines<T> fit(List<T> message, List<T> hint, int tableHeight) {
+            var all = new Lines<>(message, hint);
+            if (all.boxHeight() <= tableHeight) {
+                return all;
+            }
+            int lines = Math.max(1, (tableHeight - 2 * PADDING) / LINE_HEIGHT);
+            return new Lines<>(message.subList(0, Math.min(lines, message.size())), List.of());
+        }
+
+        int boxHeight() {
+            return (message.size() + hint.size()) * LINE_HEIGHT + (hint.isEmpty() ? 0 : GAP) + 2 * PADDING;
+        }
     }
 
     /** {@code order} is null when another mod started the calculation, so that the item is unknown. */
@@ -35,19 +54,21 @@ public final class ShortMissingMessage {
         return order.what().formatAmount(order.amount(), AmountFormat.FULL) + separator;
     }
 
-    /** Draws the message in a box of its own around the given point, so that every texture pack keeps it readable. */
-    public static void draw(GuiGraphics graphics, Font font, @Nullable GenericStack order, int centerX, int centerY) {
-        List<FormattedCharSequence> message = font.split(text(order), MAX_TEXT_WIDTH);
-        List<FormattedCharSequence> hint = font.split(
-                Component.translatable("gui.aeallpattern.short_missing.hint"), MAX_TEXT_WIDTH);
-        int width = Math.max(widest(font, message), widest(font, hint)) + 2 * PADDING;
-        int height = (message.size() + hint.size()) * LINE_HEIGHT + GAP + 2 * PADDING;
+    /** Draws the message in a box of its own on AE's table, so that every texture pack keeps it readable. */
+    public static void draw(GuiGraphics graphics, Font font, @Nullable GenericStack order, Rect2i table) {
+        var lines = Lines.fit(
+                font.split(text(order), MAX_TEXT_WIDTH),
+                font.split(Component.translatable("gui.aeallpattern.short_missing.hint"), MAX_TEXT_WIDTH),
+                table.getHeight());
+        int width = Math.max(widest(font, lines.message()), widest(font, lines.hint())) + 2 * PADDING;
+        int height = lines.boxHeight();
+        int centerX = table.getX() + table.getWidth() / 2;
         int left = centerX - width / 2;
-        int top = centerY - height / 2;
-        graphics.fill(left, top, left + width, top + height, 0xFF3B2510);
+        int top = table.getY() + (table.getHeight() - height) / 2;
+        graphics.fill(left, top, left + width, top + height, BOX_COLOR);
         graphics.renderOutline(left, top, width, height, 0xFFE09A3E);
-        int y = drawCentered(graphics, font, message, centerX, top + PADDING + 1, 0xFFFFD27A);
-        drawCentered(graphics, font, hint, centerX, y + GAP, 0xFFD0B48C);
+        int y = drawCentered(graphics, font, lines.message(), centerX, top + PADDING + 1, 0xFFFFD27A);
+        drawCentered(graphics, font, lines.hint(), centerX, y + GAP, 0xFFD0B48C);
     }
 
     private static int widest(Font font, List<FormattedCharSequence> lines) {

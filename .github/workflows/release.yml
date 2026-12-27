@@ -1,0 +1,188 @@
+name: Release
+
+# Pushing the tag v<mod_version> on mc/1.20.1 publishes a release. Pull requests that change this
+# file and manual runs are dry runs: they build the same files and only keep them as an artifact.
+# Steps, secrets and variables: docs/release/build-and-publish.md
+on:
+  push:
+    tags: ['v*']
+  pull_request:
+    paths: ['.github/workflows/release.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ae-all-pattern-release-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'push' }}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build:
+    name: Build release files
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    outputs:
+      version: ${{ steps.release.outputs.version }}
+      title: ${{ steps.release.outputs.title }}
+      jar: ${{ steps.release.outputs.jar }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Check version, tag and branch
+        id: release
+        env:
+          RELEASE_BRANCH: mc/1.20.1
+        run: |
+          version=$(sed -n 's/^mod_version=//p' gradle.properties)
+          if [[ ! $version =~ ^[0-9]+(\.[0-9]+)+(-[0-9A-Za-z.]+)?$ ]]; then
+            echo "::error title=Invalid version::mod_version in gradle.properties is '$version'"
+            exit 1
+          fi
+          if [[ $GITHUB_EVENT_NAME == push ]]; then
+            if [[ $GITHUB_REF_NAME != "v$version" ]]; then
+              echo "::error title=Tag does not match::The tag is $GITHUB_REF_NAME, but mod_version in gradle.properties is $version (expected tag: v$version)"
+              exit 1
+            fi
+            if ! git merge-base --is-ancestor HEAD "origin/$RELEASE_BRANCH"; then
+              echo "::error title=Wrong branch::Commit $GITHUB_SHA is not on $RELEASE_BRANCH, and only that branch is released here"
+              exit 1
+            fi
+          fi
+          {
+            echo "version=$version"
+            echo "title=AE All Pattern $version — 1.20.1 Forge（提前备份）"
+            echo "jar=aeallpattern-1.20.1-forge-$version.jar"
+          } >> "$GITHUB_OUTPUT"
+      - name: Write the release text
+        env:
+          VERSION: ${{ steps.release.outputs.version }}
+        run: |
+          mkdir release
+          notes="docs/release/$VERSION.md"
+          if [[ -f $notes ]]; then
+            cp "$notes" release/RELEASE_NOTES.md
+          else
+            awk -v version="$VERSION" '/^## / { found = ($2 == version); next } found' \
+              CHANGELOG.md > release/RELEASE_NOTES.md
+          fi
+          if ! grep -q '[^[:space:]]' release/RELEASE_NOTES.md; then
+            echo "::error title=No release text::Add $notes or a section '## $VERSION' to CHANGELOG.md"
+            exit 1
+          fi
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Check documentation links, index and versions
+        run: python3 tools/check_docs.py
+      - name: Compile, unit test, and verify release contents
+        run: ./gradlew clean check build --stacktrace
+      - name: Add the JAR and its checksum
+        env:
+          TITLE: ${{ steps.release.outputs.title }}
+          JAR: ${{ steps.release.outputs.jar }}
+        run: |
+          cp "build/libs/$JAR" release/
+          cd release
+          sha256sum "$JAR" > SHA256SUMS
+          {
+            if [[ $GITHUB_EVENT_NAME != push ]]; then
+              printf '**Dry run: nothing is published.**\n\n'
+            fi
+            printf '# %s\n\n    %s\n\n' "$TITLE" "$(cat SHA256SUMS)"
+            cat RELEASE_NOTES.md
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-${{ steps.release.outputs.version }}
+          path: release
+          if-no-files-found: error
+          overwrite: true
+
+  github-release:
+    name: Publish on GitHub
+    needs: build
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-${{ needs.build.outputs.version }}
+      - name: Create the pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TITLE: ${{ needs.build.outputs.title }}
+          JAR: ${{ needs.build.outputs.jar }}
+        run: |
+          sha256sum --check SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" "$JAR" SHA256SUMS --verify-tag \
+            --prerelease --latest=false --title "$TITLE" --notes-file RELEASE_NOTES.md
+
+  # One job per platform, so that "Re-run failed jobs" never uploads to the other one again.
+  platforms:
+    name: Upload
+    needs: [build, github-release]
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions: {}
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: [CurseForge, Modrinth]
+    steps:
+      - name: Look for the token and the project ID
+        id: access
+        env:
+          PLATFORM: ${{ matrix.platform }}
+          HAS_TOKEN: ${{ matrix.platform == 'CurseForge' && secrets.CURSEFORGE_TOKEN != '' || matrix.platform == 'Modrinth' && secrets.MODRINTH_TOKEN != '' }}
+          PROJECT_ID: ${{ matrix.platform == 'CurseForge' && vars.CURSEFORGE_PROJECT_ID || matrix.platform == 'Modrinth' && vars.MODRINTH_PROJECT_ID || '' }}
+        run: |
+          if [[ $HAS_TOKEN != true ]]; then
+            echo "::notice title=$PLATFORM skipped::The secret ${PLATFORM^^}_TOKEN is not set, nothing was uploaded"
+          elif [[ -z $PROJECT_ID ]]; then
+            echo "::error title=$PLATFORM project unknown::Set the repository variable ${PLATFORM^^}_PROJECT_ID"
+            exit 1
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/download-artifact@v4
+        if: steps.access.outputs.ready == 'true'
+        with:
+          name: release-${{ needs.build.outputs.version }}
+      - name: Upload the JAR
+        if: steps.access.outputs.ready == 'true'
+        uses: Kira-NT/mc-publish@c23376546a97f5ba7984e94445da359459b14419 # v3.3.2
+        with:
+          curseforge-id: ${{ vars.CURSEFORGE_PROJECT_ID }}
+          curseforge-token: ${{ matrix.platform == 'CurseForge' && secrets.CURSEFORGE_TOKEN || '' }}
+          modrinth-id: ${{ vars.MODRINTH_PROJECT_ID }}
+          modrinth-token: ${{ matrix.platform == 'Modrinth' && secrets.MODRINTH_TOKEN || '' }}
+          modrinth-featured: false
+          modrinth-unfeature-mode: none
+          files: ${{ needs.build.outputs.jar }}
+          name: AE All Pattern ${{ needs.build.outputs.version }} - Forge 1.20.1
+          version: ${{ needs.build.outputs.version }}
+          version-type: beta
+          changelog-file: RELEASE_NOTES.md
+          loaders: forge
+          game-versions: 1.20.1
+          java: 17
+          # As in src/main/templates/META-INF/mods.toml; braces hold a differing CurseForge name.
+          dependencies: |
+            ae2(required){curseforge:applied-energistics-2}
+            guideme(required)
+            mekanism(optional)
+            jei(optional)
+            applied-mekanistics(optional)

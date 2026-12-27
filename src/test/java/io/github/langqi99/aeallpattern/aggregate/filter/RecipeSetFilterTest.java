@@ -320,7 +320,8 @@ class RecipeSetFilterTest {
         for (int i = 0; i < n; i++) {
             Set<String> others = new LinkedHashSet<>(variants);
             others.remove("v" + i);
-            recipes.add(convAny("t" + i, others, "v" + i, 1, 1));
+            // Two to one: equal amounts would be sorted out before the search for pairs.
+            recipes.add(convAny("t" + i, others, "v" + i, 2, 1));
         }
         recipes.add(convAny("unpack", new LinkedHashSet<>(variants), "ingot", 1, 9));
         recipes.add(conv("pack", "ingot", "v" + (n - 1), 9, 1, 1));

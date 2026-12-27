@@ -4178,6 +4178,36 @@ public final class CoreGameTests {
         helper.succeed();
     }
 
+    /** Even without item substitution a machine takes every listed item until the player picks one. */
+    @GameTest(template = "empty", timeoutTicks = 40)
+    public static void keepCompressingDropsMachineUnpackingWithoutSubstitution(GameTestHelper helper) {
+        AggregateInputSlot blockVariants = new AggregateInputSlot(
+                List.of(stack(Items.IRON_BLOCK, 1), stack(Items.CHISELED_STONE_BRICKS, 1)), Optional.empty());
+        ItemStack aggregate = rulesMenuAggregate(helper, "rsf_machine_variants_machine",
+                ironMachineRecipe("rsf-machine-pack",
+                        AggregateInputSlot.exact(stack(Items.IRON_INGOT, 9)), stack(Items.IRON_BLOCK, 1)),
+                ironMachineRecipe("rsf-machine-unpack", blockVariants, stack(Items.IRON_INGOT, 9)));
+        List<String> both = List.of("rsf-machine-pack", "rsf-machine-unpack");
+        disableItemSubstitutions(aggregate);
+        assertValueEqual(helper, childIds(AggregatePatternExpander.expand(aggregate, helper.getLevel())), both,
+                "rules off must publish both machine recipes");
+
+        setRecipeFilters(aggregate, new RecipeFilterOptions(ReversibleMode.KEEP_COMPRESSING, false, false));
+        assertValueEqual(helper, childIds(AggregatePatternExpander.expand(aggregate, helper.getLevel())),
+                List.of("rsf-machine-pack"), "a machine recipe that unpacks the block survived");
+
+        chooseIngredients(aggregate, forRecipe("rsf-machine-unpack", Items.CHISELED_STONE_BRICKS));
+        assertValueEqual(helper, childIds(AggregatePatternExpander.expand(aggregate, helper.getLevel())), both,
+                "a machine recipe that takes only the picked variant was dropped");
+        helper.succeed();
+    }
+
+    private static AggregateRecipe ironMachineRecipe(String patternId, AggregateInputSlot input, GenericStack output) {
+        return new AggregateRecipe(
+                patternId, new ResourceLocation("aeallpattern", "machine/" + patternId),
+                AggregatePatternKind.PROCESSING, List.of(input.primary()), List.of(input), List.of(output), 1);
+    }
+
     /** 3 quartz blocks make 6 slabs and 2 slabs make 1 chiseled block: related, but nothing is undone. */
     @GameTest(template = "empty", timeoutTicks = 40)
     public static void reversibleRulesKeepVanillaSlabs(GameTestHelper helper) {

@@ -80,7 +80,7 @@ Recipe set rules (all off by default, per pattern, also on the selection screen'
 
 | Setting | Effect | Default |
 | --- | --- | :---: |
-| Reversible recipes | Off / Keep compressing / Drop both: handles exact inverse pairs such as 9 ingots to block and back, also when a recipe accepts several variants of the block. Keep compressing keeps the many-to-one direction; 1 to 1 pairs only go with Drop both | Off |
+| Reversible recipes | Off / Keep compressing / Drop both: handles exact inverse pairs such as 9 ingots to block and back, also when a recipe accepts several variants of the block. Keep compressing keeps the many-to-one direction; 1 to 1 pairs only go with Drop both, variant swaps never | Off |
 | Merge duplicate recipes | Merges recipes with identical inputs/outputs but different IDs, keeping the smallest recipe ID | Off |
 | Skip recipes with hidden items | Skips recipes whose output is hidden in JEI or whose whole input slot is hidden; only for patterns created from a JEI scan | Off |
 
@@ -202,7 +202,7 @@ AE 全样板用于减少 AE2 自动化中重复编码、整理和维护成百上
 
 | 选项 | 作用 | 默认 |
 | --- | --- | :---: |
-| 可逆配方 | 关闭 / 保留压缩 / 两者都移除：处理精确互逆的配方对（如 9 锭 ⇄ 1 块），配方接受该方块的多种变体时也算在内。“保留压缩”会保留多对一的一方；1 对 1 的配方对只有“两者都移除”才会移除 | 关闭 |
+| 可逆配方 | 关闭 / 保留压缩 / 两者都移除：处理精确互逆的配方对（如 9 锭 ⇄ 1 块），配方接受该方块的多种变体时也算在内。“保留压缩”会保留多对一的一方；1 对 1 的配方对只有“两者都移除”才会移除，仅互换变体的配方从不移除 | 关闭 |
 | 合并重复配方 | 合并输入输出完全相同但 ID 不同的配方，保留配方 ID 最小的一个 | 关闭 |
 | 跳过含隐藏物品的配方 | 跳过产物在 JEI 中被隐藏或整个输入槽被隐藏的配方；仅适用于 JEI 扫描生成的样板 | 关闭 |
 

@@ -15,7 +15,7 @@
   "gui.aeallpattern.aggregate_config.off": "Aus",
   "gui.aeallpattern.aggregate_config.keep_compressing": "Kompression behalten",
   "gui.aeallpattern.aggregate_config.drop_both": "Beide entfernen",
-  "gui.aeallpattern.aggregate_config.reversible_recipes.tooltip": "Rezeptpaare, die sich exakt gegenseitig aufheben (9 Barren → Block, Block → 9 Barren), auch wenn ein Rezept mehrere Varianten des Blocks annimmt. „Kompression behalten“ behält die Richtung „viele zu eins“; 1 ⇄ 1-Paare entfernt nur „Beide entfernen“.",
+  "gui.aeallpattern.aggregate_config.reversible_recipes.tooltip": "Rezeptpaare, die sich exakt gegenseitig aufheben (9 Barren → Block, Block → 9 Barren), auch wenn ein Rezept mehrere Varianten des Blocks annimmt. „Kompression behalten“ behält die Richtung „viele zu eins“; 1 ⇄ 1-Paare entfernt nur „Beide entfernen“, reine Variantenwechsel nie.",
   "gui.aeallpattern.aggregate_config.merge_duplicate_recipes": "Doppelte Rezepte zusammenfassen",
   "gui.aeallpattern.aggregate_config.merge_duplicate_recipes.tooltip": "Rezepte mit identischen Ein- und Ausgaben, aber unterschiedlichen IDs (z. B. KubeJS-Kopien), werden nur einmal veröffentlicht.",
   "gui.aeallpattern.aggregate_config.skip_hidden_recipes": "Rezepte mit versteckten Items überspringen",

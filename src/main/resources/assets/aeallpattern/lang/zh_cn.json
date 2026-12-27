@@ -15,7 +15,7 @@
   "gui.aeallpattern.aggregate_config.off": "关闭",
   "gui.aeallpattern.aggregate_config.keep_compressing": "保留压缩",
   "gui.aeallpattern.aggregate_config.drop_both": "两者都移除",
-  "gui.aeallpattern.aggregate_config.reversible_recipes.tooltip": "互为逆运算的配方对（9 个锭 → 方块，方块 → 9 个锭），配方接受该方块的多种变体时也算在内。“保留压缩”保留多对一的方向；1 ⇄ 1 的配方对只有“两者都移除”才会移除。",
+  "gui.aeallpattern.aggregate_config.reversible_recipes.tooltip": "互为逆运算的配方对（9 个锭 → 方块，方块 → 9 个锭），配方接受该方块的多种变体时也算在内。“保留压缩”保留多对一的方向；1 ⇄ 1 的配方对只有“两者都移除”才会移除，仅互换变体的配方从不移除。",
   "gui.aeallpattern.aggregate_config.merge_duplicate_recipes": "合并重复配方",
   "gui.aeallpattern.aggregate_config.merge_duplicate_recipes.tooltip": "输入和输出完全相同但 ID 不同的配方（例如 KubeJS 复制的配方）只发布一次。",
   "gui.aeallpattern.aggregate_config.skip_hidden_recipes": "跳过含隐藏物品的配方",

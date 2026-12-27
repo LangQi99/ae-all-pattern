@@ -334,6 +334,8 @@ public final class CoreGameTests {
                     "server confirmation did not discover the online router");
             helper.assertTrue(!remoteRouting.aeallpattern$isRoutingAvailable(),
                     "remote menu must start with routing unavailable before synchronization");
+            helper.assertTrue(remoteRouting.aeallpattern$getRequestedStack() == null,
+                    "remote menu must not know the order before synchronization");
             var serverSync = new appeng.menu.guisync.DataSynchronization(serverMenu);
             var remoteSync = new appeng.menu.guisync.DataSynchronization(remoteMenu);
             var data = new net.minecraft.network.FriendlyByteBuf(io.netty.buffer.Unpooled.buffer());
@@ -342,6 +344,8 @@ public final class CoreGameTests {
                 remoteSync.readUpdate(data);
                 helper.assertTrue(remoteRouting.aeallpattern$isRoutingAvailable(),
                         "initial AE GUI synchronization left the routing button unavailable");
+                assertValueEqual(helper, remoteRouting.aeallpattern$getRequestedStack(), stack(Items.EMERALD, 1),
+                        "AE GUI synchronization lost the ordered item");
                 CraftingRoutePolicy updated = CraftingRoutePolicy.DEFAULT
                         .withAggregatePriority(7).withPathPreference(-1).withAmplifyingCycles(false);
                 serverRouting.aeallpattern$updateRoutePolicy(updated);
@@ -350,6 +354,8 @@ public final class CoreGameTests {
                 remoteSync.readUpdate(data);
                 helper.assertTrue(remoteRouting.aeallpattern$getRoutePolicy().equals(updated),
                         "AE GUI synchronization lost the updated routing policy");
+                assertValueEqual(helper, remoteRouting.aeallpattern$getRequestedStack(), stack(Items.EMERALD, 1),
+                        "replanning with another policy lost the ordered item");
             } finally {
                 data.release();
                 serverMenu.removed(player);

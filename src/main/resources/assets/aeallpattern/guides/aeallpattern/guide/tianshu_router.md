@@ -27,4 +27,8 @@ Amplifying cycles handle direct positive-gain loops. They still need a real star
 
 If the routing controls are absent, check that the Router is online in the same network. The Router does not itself expose machine recipes: use physical patterns or a supported Linker binding.
 
+## Short message for missing ingredients
+
+When an order cannot be crafted, AE2 lists everything that is missing. The list button to the left of the confirmation screen replaces this list with one sentence, such as *Not enough resources to craft 64× Iron Ingot*. Click it again to see the list. The button also works without a Router, is off by default and only changes your own screen.
+
 [Overview](index.md)

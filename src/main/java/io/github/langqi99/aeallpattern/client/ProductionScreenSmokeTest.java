@@ -11,12 +11,14 @@ import appeng.menu.MenuOpener;
 import appeng.menu.locator.MenuLocators;
 import appeng.menu.me.crafting.CraftConfirmMenu;
 import io.github.langqi99.aeallpattern.AeAllPattern;
+import io.github.langqi99.aeallpattern.config.AeAllPatternClientConfig;
 import io.github.langqi99.aeallpattern.registry.ModBlocks;
 import io.github.langqi99.aeallpattern.tianshu.CraftConfirmRoutingMenu;
 import io.github.langqi99.aeallpattern.tianshu.TianshuPatternSelectorBlockEntity;
 import java.util.concurrent.CompletableFuture;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Screenshot;
+import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.world.item.Items;
@@ -143,13 +145,43 @@ final class ProductionScreenSmokeTest {
             if (ticks == 120) {
                 require(((CraftConfirmRoutingMenu) screen.getMenu()).aeallpattern$isRoutingAvailable(),
                         "Reconnecting the router did not restore routing without replanning");
+                require(listsMissingItem(minecraft), "The confirmation does not list the missing emerald");
+                shortMissingButton().onPress();
+            }
+            if (ticks == 140) {
+                require(AeAllPatternClientConfig.shortMissingMessage(), "The button did not choose the short message");
+                require(!listsMissingItem(minecraft), "The short message left the list of missing ingredients active");
+                Screenshot.grab(minecraft.gameDirectory, "aap-short-missing.png", minecraft.getMainRenderTarget(),
+                        message -> AeAllPattern.LOGGER.info("Short message screenshot: {}", message.getString()));
+                shortMissingButton().onPress();
+            }
+            if (ticks == 160) {
+                require(!AeAllPatternClientConfig.shortMissingMessage(), "The button did not choose the list again");
+                require(listsMissingItem(minecraft), "The list of missing ingredients did not come back");
                 AeAllPattern.LOGGER.info("ROUTING_GUI_SYNC_SMOKE_TEST_PASSED");
                 AeAllPattern.LOGGER.info("PRODUCTION_SCREEN_SMOKE_TEST_PASSED");
             }
-            return ticks >= 120;
+            return ticks >= 160;
         } catch (ReflectiveOperationException e) {
             throw new IllegalStateException("Routing screen Mixin was not applied", e);
         }
+    }
+
+    private static ShortMissingButton shortMissingButton() {
+        return screen.children().stream()
+                .filter(ShortMissingButton.class::isInstance)
+                .map(ShortMissingButton.class::cast)
+                .findFirst()
+                .orElseThrow(() -> new IllegalStateException("The short message button is missing"));
+    }
+
+    /** Whether AE finds an item below a mouse on the first cell of its table, where the missing emerald is. */
+    private static boolean listsMissingItem(Minecraft minecraft) {
+        int x = screen.getGuiLeft() + 20;
+        int y = screen.getGuiTop() + 30;
+        screen.drawFG(new GuiGraphics(minecraft, minecraft.renderBuffers().bufferSource()),
+                screen.getGuiLeft(), screen.getGuiTop(), x, y);
+        return screen.getStackUnderMouse(x, y) != null;
     }
 
     private static void require(boolean condition, String message) {

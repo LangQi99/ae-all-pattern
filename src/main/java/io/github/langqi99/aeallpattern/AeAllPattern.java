@@ -14,6 +14,7 @@ import io.github.langqi99.aeallpattern.network.BindingNetwork;
 import io.github.langqi99.aeallpattern.network.BindingSyncService;
 import io.github.langqi99.aeallpattern.network.AggregateMetadataSyncService;
 import io.github.langqi99.aeallpattern.client.ClientEvents;
+import io.github.langqi99.aeallpattern.config.AeAllPatternClientConfig;
 import io.github.langqi99.aeallpattern.config.AeAllPatternCommonConfig;
 import io.github.langqi99.aeallpattern.diagnostics.ModCommands;
 import io.github.langqi99.aeallpattern.machine.MachineAdapterRegistry;
@@ -37,6 +38,7 @@ public final class AeAllPattern {
     public AeAllPattern() {
         IEventBus modBus = FMLJavaModLoadingContext.get().getModEventBus();
         ModLoadingContext.get().registerConfig(ModConfig.Type.COMMON, AeAllPatternCommonConfig.SPEC);
+        ModLoadingContext.get().registerConfig(ModConfig.Type.CLIENT, AeAllPatternClientConfig.SPEC);
         modBus.addListener(IngredientPreferenceReloader::onLoading);
         modBus.addListener(IngredientPreferenceReloader::onReloading);
         ModBlocks.register(modBus);

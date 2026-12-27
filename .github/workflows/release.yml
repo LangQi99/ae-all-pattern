@@ -40,7 +40,7 @@ jobs:
           RELEASE_BRANCH: mc/1.20.1
         run: |
           version=$(sed -n 's/^mod_version=//p' gradle.properties)
-          if [[ ! $version =~ ^[0-9]+(\.[0-9]+)+(-[0-9A-Za-z.]+)?$ ]]; then
+          if [[ ! $version =~ ^[0-9]+(\.[0-9]+)+(-[0-9A-Za-z.-]+)?$ ]]; then
             echo "::error title=Invalid version::mod_version in gradle.properties is '$version'"
             exit 1
           fi
@@ -68,7 +68,8 @@ jobs:
           if [[ -f $notes ]]; then
             cp "$notes" release/RELEASE_NOTES.md
           else
-            awk -v version="$VERSION" '/^## / { found = ($2 == version); next } found' \
+            # The "" makes awk compare text; as numbers, 1.10 and 1.1 would be the same version.
+            awk -v version="$VERSION" '/^## / { found = ($2 "" == version); next } found' \
               CHANGELOG.md > release/RELEASE_NOTES.md
           fi
           if ! grep -q '[^[:space:]]' release/RELEASE_NOTES.md; then

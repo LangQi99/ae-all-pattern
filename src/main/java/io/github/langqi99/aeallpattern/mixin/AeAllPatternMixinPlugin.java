@@ -16,6 +16,9 @@ public final class AeAllPatternMixinPlugin implements IMixinConfigPlugin {
             return true;
         }
         boolean apply = loaded(modId);
+        if (mixin.endsWith("ExtendedAePlusAdvAggregatePushMixin")) {
+            apply = apply && loaded("advanced_ae");
+        }
         if (apply && mixin.endsWith("ECOCraftingPatternBusBlockEntityMixin")) {
             apply = !ecoHasCatalog();
         } else if (apply && mixin.endsWith("ECOCraftingPatternBusCatalogMixin")) {

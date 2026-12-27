@@ -2,14 +2,21 @@ package io.github.langqi99.aeallpattern.gametest;
 
 import appeng.api.crafting.IPatternDetails;
 import appeng.api.inventories.InternalInventory;
+import appeng.api.networking.crafting.ICraftingPlan;
 import appeng.api.stacks.AEItemKey;
 import appeng.api.stacks.GenericStack;
 import io.github.langqi99.aeallpattern.AeAllPattern;
 import io.github.langqi99.aeallpattern.ae.UniversalAggregatePublication;
 import io.github.langqi99.aeallpattern.aggregate.*;
+import io.github.langqi99.aeallpattern.compat.AggregateSmartDoubling;
+import io.github.langqi99.aeallpattern.internal.routing.ae2.crafting.CraftingRoutePolicy;
+import io.github.langqi99.aeallpattern.internal.routing.ae2.crafting.CraftingRoutePolicyContext;
 import io.github.langqi99.aeallpattern.registry.ModDataComponents;
 import io.github.langqi99.aeallpattern.registry.ModItems;
 import java.util.List;
+import java.util.Map;
+import java.util.concurrent.Future;
+import java.util.function.Supplier;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.gametest.framework.GameTest;
@@ -110,6 +117,140 @@ public final class ProviderCompatibilityGameTests {
             });
             helper.succeed();
         });
+    }
+
+    /**
+     * AE2 and Tianshu should plan one 64x craft with Smart Doubling enabled.
+     * The provider must accept the batch and leave recipes that reuse an input unscaled.
+     */
+    @GameTest(batch = "provider_compat", template = "empty", timeoutTicks = 400)
+    public static void smartDoublingScalesAggregateChildren(GameTestHelper helper) {
+        Class<?> holder;
+        try {
+            holder = Class.forName("com.extendedae_plus.api.smartDoubling.ISmartDoublingHolder");
+        } catch (ClassNotFoundException absent) { helper.succeed(); return; }
+        var pos = new BlockPos(1, 1, 1);
+        helper.setBlock(pos, appeng.core.definitions.AEBlocks.PATTERN_PROVIDER.block());
+        helper.setBlock(pos.south(), appeng.core.definitions.AEBlocks.CREATIVE_ENERGY_CELL.block());
+        helper.setBlock(pos.above(), net.minecraft.world.level.block.Blocks.CHEST);
+        helper.runAfterDelay(10, () -> {
+            try {
+                var provider = (appeng.blockentity.crafting.PatternProviderBlockEntity)
+                        helper.getLevel().getBlockEntity(helper.absolutePos(pos));
+                var logic = provider.getLogic();
+                helper.assertTrue(holder.isInstance(logic), "ExtendedAE Plus did not extend the provider logic");
+                var recipes = List.of(new AggregateRecipe("sd-aggregate-stone", id("minecraft:furnace"),
+                        AggregatePatternKind.PROCESSING,
+                        List.of(new GenericStack(AEItemKey.of(Items.COBBLESTONE), 1)),
+                        List.of(new GenericStack(AEItemKey.of(Items.STONE), 1)), 1),
+                        new AggregateRecipe("sd-reuse-redstone", id("minecraft:furnace"),
+                                AggregatePatternKind.PROCESSING,
+                                List.of(new GenericStack(AEItemKey.of(Items.REDSTONE), 1),
+                                        new GenericStack(AEItemKey.of(Items.COBBLESTONE), 1)),
+                                List.of(new GenericStack(AEItemKey.of(Items.REDSTONE), 2)), 1));
+                var ref = AggregatePatternLibrary.get(helper.getLevel().getServer()).put(
+                        helper.getLevel().getServer(), id("minecraft:furnace"),
+                        "block.minecraft.furnace", recipes);
+                var stack = new ItemStack(ModItems.AGGREGATE_PATTERN.get());
+                ModDataComponents.setAggregatePattern(stack, ref);
+                logic.getPatternInv().setItemDirect(0, stack);
+                provider.setChanged();
+                waitForAggregateChild(helper, provider, holder, 0);
+            } catch (ReflectiveOperationException e) { throw new IllegalStateException(e); }
+        });
+    }
+
+    private static void waitForAggregateChild(GameTestHelper helper,
+            appeng.blockentity.crafting.PatternProviderBlockEntity provider, Class<?> holder, int attempts)
+            throws ReflectiveOperationException {
+        var logic = provider.getLogic();
+        var grid = provider.getMainNode().getGrid();
+        if (logic.getAvailablePatterns().size() == 2 && grid != null
+                && grid.getCraftingService().isCraftable(AEItemKey.of(Items.STONE))) {
+            holder.getMethod("eap$setSmartDoubling", boolean.class).invoke(logic, false);
+            planStone(helper, provider, holder, false, false);
+            return;
+        }
+        helper.assertTrue(attempts < 60, "aggregate child was never published to the grid");
+        helper.runAfterDelay(4, () -> {
+            try { waitForAggregateChild(helper, provider, holder, attempts + 1); }
+            catch (ReflectiveOperationException e) { throw new IllegalStateException(e); }
+        });
+    }
+
+    private static void planStone(GameTestHelper helper,
+            appeng.blockentity.crafting.PatternProviderBlockEntity provider, Class<?> holder, boolean smart, boolean routed) {
+        var service = provider.getMainNode().getGrid().getCraftingService();
+        var requester = new appeng.api.networking.crafting.ICraftingSimulationRequester() {
+            @Override
+            public appeng.api.networking.security.IActionSource getActionSource() {
+                return appeng.api.networking.security.IActionSource.ofMachine(provider);
+            }
+
+            @Override
+            public appeng.api.networking.IGridNode getGridNode() {
+                return provider.getMainNode().getNode();
+            }
+        };
+        Supplier<Future<ICraftingPlan>> order = () -> service.beginCraftingCalculation(
+                helper.getLevel(), requester, AEItemKey.of(Items.STONE), 64,
+                appeng.api.networking.crafting.CalculationStrategy.REPORT_MISSING_ITEMS);
+        var future = routed ? CraftingRoutePolicyContext.withPolicy(CraftingRoutePolicy.DEFAULT, order) : order.get();
+        awaitStonePlan(helper, provider, holder, smart, routed, future, 0);
+    }
+
+    private static void awaitStonePlan(GameTestHelper helper,
+            appeng.blockentity.crafting.PatternProviderBlockEntity provider, Class<?> holder, boolean smart, boolean routed,
+            Future<ICraftingPlan> future, int attempts) {
+        if (!future.isDone()) {
+            helper.assertTrue(attempts < 60, "crafting calculation timed out");
+            helper.runAfterDelay(2, () -> awaitStonePlan(helper, provider, holder, smart, routed, future, attempts + 1));
+            return;
+        }
+        try {
+            var times = future.get().patternTimes();
+            helper.assertTrue(times.size() == 1, "expected one planned pattern, got " + times);
+            var entry = times.entrySet().iterator().next();
+            long perCraft = entry.getKey().getOutputs()[0].amount();
+            long crafts = entry.getValue();
+            if (!smart) {
+                helper.assertTrue(perCraft == 1 && crafts == 64,
+                        "Smart Doubling off must plan 64 single crafts, got " + crafts + " x " + perCraft);
+                holder.getMethod("eap$setSmartDoubling", boolean.class).invoke(provider.getLogic(), true);
+                planStone(helper, provider, holder, true, false);
+                return;
+            }
+            helper.assertTrue(perCraft == 64 && crafts == 1,
+                    (routed ? "Tianshu" : "AE2") + " must plan one 64x craft with Smart Doubling, got "
+                            + crafts + " x " + perCraft);
+            if (!routed) {
+                planStone(helper, provider, holder, true, true);
+                return;
+            }
+            // A single redstone can seed every run. Scaling would demand 64 before the first run.
+            var gain = provider.getLogic().getAvailablePatterns().stream()
+                    .filter(p -> p.getPrimaryOutput().what().equals(AEItemKey.of(Items.REDSTONE)))
+                    .findFirst().orElseThrow();
+            var serial = AggregateSmartDoubling.split(Map.of(gain, 64L), provider.getMainNode().getGrid());
+            helper.assertTrue(serial.getOrDefault(gain, 0L) == 64L,
+                    "Smart Doubling must preserve single-seed crafts, got " + serial);
+            // The provider must accept the scaled pattern and hand all inputs to the chest.
+            var inputs = entry.getKey().getInputs();
+            var holders = new appeng.api.stacks.KeyCounter[inputs.length];
+            for (int i = 0; i < inputs.length; i++) {
+                holders[i] = new appeng.api.stacks.KeyCounter();
+                holders[i].add(inputs[i].getPossibleInputs()[0].what(), inputs[i].getMultiplier());
+            }
+            helper.assertTrue(provider.getLogic().pushPattern(entry.getKey(), holders),
+                    "provider rejected the scaled aggregate pattern");
+            var chest = (net.minecraft.world.level.block.entity.ChestBlockEntity)
+                    helper.getLevel().getBlockEntity(helper.absolutePos(new BlockPos(1, 2, 1)));
+            helper.assertTrue(chest.countItem(Items.COBBLESTONE) == 64,
+                    "scaled push did not deliver 64 cobblestone: " + chest.countItem(Items.COBBLESTONE));
+            helper.succeed();
+        } catch (java.util.concurrent.ExecutionException | InterruptedException | ReflectiveOperationException e) {
+            helper.fail("crafting calculation failed: " + e);
+        }
     }
 
     @GameTest(batch = "provider_compat", template = "empty", timeoutTicks = 100)

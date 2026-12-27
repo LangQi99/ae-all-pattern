@@ -92,7 +92,7 @@
   "gui.aeallpattern.short_missing.title": "Missing ingredients",
   "gui.aeallpattern.short_missing.as_list": "Shown as a list. Click for a short message instead.",
   "gui.aeallpattern.short_missing.as_message": "Shown as a short message. Click for the list.",
-  "gui.aeallpattern.short_missing.message": "Not enough resources to craft %s",
+  "gui.aeallpattern.short_missing.message": "Not enough resources to craft\n%s",
   "gui.aeallpattern.short_missing.message_unknown": "Not enough resources for this order",
   "gui.aeallpattern.short_missing.hint": "The list button on the left shows what is missing.",
   "tooltip.aeallpattern.pattern_binder.unbound": "Sneak-right-click an All Pattern Linker to select it",

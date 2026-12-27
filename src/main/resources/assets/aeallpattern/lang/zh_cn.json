@@ -92,7 +92,7 @@
   "gui.aeallpattern.short_missing.title": "缺少的材料",
   "gui.aeallpattern.short_missing.as_list": "以列表显示。点击改为简短提示。",
   "gui.aeallpattern.short_missing.as_message": "以简短提示显示。点击恢复列表。",
-  "gui.aeallpattern.short_missing.message": "材料不足，无法合成 %s",
+  "gui.aeallpattern.short_missing.message": "材料不足，无法合成\n%s",
   "gui.aeallpattern.short_missing.message_unknown": "材料不足，无法完成本次订单",
   "gui.aeallpattern.short_missing.hint": "点击左侧的列表按钮查看缺少的材料。",
   "tooltip.aeallpattern.pattern_binder.unbound": "潜行右击全样板链接器以选择锚点",

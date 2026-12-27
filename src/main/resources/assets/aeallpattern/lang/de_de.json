@@ -92,7 +92,7 @@
   "gui.aeallpattern.short_missing.title": "Fehlende Zutaten",
   "gui.aeallpattern.short_missing.as_list": "Als Liste angezeigt. Klicken für eine kurze Meldung.",
   "gui.aeallpattern.short_missing.as_message": "Als kurze Meldung angezeigt. Klicken für die Liste.",
-  "gui.aeallpattern.short_missing.message": "Nicht genug Rohstoffe für %s",
+  "gui.aeallpattern.short_missing.message": "Nicht genug Rohstoffe für\n%s",
   "gui.aeallpattern.short_missing.message_unknown": "Nicht genug Rohstoffe für diesen Auftrag",
   "gui.aeallpattern.short_missing.hint": "Der Listenknopf links zeigt, was fehlt.",
   "tooltip.aeallpattern.pattern_binder.unbound": "Schleichen + Rechtsklick auf einen All Pattern Linker, um ihn auszuwählen",

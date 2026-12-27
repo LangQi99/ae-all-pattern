@@ -44,7 +44,7 @@ public final class ShortMissingMessage {
         int height = (message.size() + hint.size()) * LINE_HEIGHT + GAP + 2 * PADDING;
         int left = centerX - width / 2;
         int top = centerY - height / 2;
-        graphics.fill(left, top, left + width, top + height, 0xDD3B2510);
+        graphics.fill(left, top, left + width, top + height, 0xFF3B2510);
         graphics.renderOutline(left, top, width, height, 0xFFE09A3E);
         int y = drawCentered(graphics, font, message, centerX, top + PADDING + 1, 0xFFFFD27A);
         drawCentered(graphics, font, hint, centerX, y + GAP, 0xFFD0B48C);

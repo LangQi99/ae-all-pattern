@@ -69,10 +69,10 @@ substitution off every slot has one item, so nothing changes.
 
   ```text
   ┌──────────────────────────────────────────┐
-  │ Not enough resources to craft 64× Iron   │
-  │ Ingot                                    │
-  │ The list button on the left shows what   │
-  │ is missing.                              │
+  │      Not enough resources to craft       │
+  │             64× Iron Ingot               │
+  │  The list button on the left shows what  │
+  │               is missing.                │
   └──────────────────────────────────────────┘
   ```
 

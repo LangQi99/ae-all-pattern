@@ -46,7 +46,7 @@
 **Interfaces:**
 - `CraftConfirmRoutingMenu.aeallpattern$getRequestedStack(): GenericStack`, null when unknown.
 - `AeAllPatternClientConfig.shortMissingMessage(): boolean` and `setShortMissingMessage(boolean)`; both work while no config is loaded (default, no write).
-- `ShortMissingMessage.text(GenericStack requested): Component` and `ShortMissingMessage.draw(GuiGraphics, Font, GenericStack requested, int centerX, int top)`.
+- `ShortMissingMessage.text(GenericStack requested): Component` and `ShortMissingMessage.draw(GuiGraphics, Font, GenericStack requested, int centerX, int centerY)`.
 
 - [ ] Failing tests: config default, text for an item, for a fluid and without an order, GameTest for the synchronized order next to `craftingConfirmationSyncsRoutingAvailabilityAndPolicy`.
 - [ ] Remember item and amount in the existing wrapper around `beginCraftingCalculation`; protocol 7.

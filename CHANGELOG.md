@@ -1,8 +1,11 @@
 # Changelog
 
-## Unreleased
+## 0.2.12-beta.1 - 2026-12-27
 
+- "Reversible recipes" now also finds recipes that accept several items. With a chisel mod installed, *iron block → 9 ingots* accepts every variant of the block and stayed in the pattern despite *Keep compressing*; gold, diamond, emerald and lapis blocks had the same problem. In such recipes the amounts have to mirror each other, so slabs and chiseled blocks stay. Patterns with this rule publish fewer recipes after the update: let running jobs that unpack such blocks finish first.
+- New button to the left of AE's crafting confirmation: when an order cannot be crafted, it shows one sentence, such as *Not enough resources to craft 64× Iron Ingot*, instead of the list of missing ingredients. It is off by default, works without a Tianshu router, and every player sets it for themselves (`craftConfirm.shortMissingMessage` in `aeallpattern-client.toml`).
 - ExtendedAE Plus Smart Doubling can group aggregate crafts into a single batch when all providers holding the pattern allow it. AE2 and Tianshu can both plan a request for 64 items as one 64x craft. Recipes that reuse an output as an input stay unscaled so one seed can supply successive runs.
+- Network protocol 7 sends the ordered item to the confirmation screen. Update clients and servers together.
 
 ## 0.2.11-beta.4 - 2026-12-27
 

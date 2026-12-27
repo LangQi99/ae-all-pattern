@@ -95,6 +95,8 @@ substitution off every slot has one item, so nothing changes.
 - The hook wraps the call (`@WrapOperation`) instead of replacing it. In Project Infinity, AE2 Crafting Time
   changes an argument of the same call, and Applied Enhancements, Neo ECO and ExtendedAE Plus add to the
   same screen; none of them uses a sync field in this menu.
+- Both client hooks are optional (`require = 0`). If another AE2 build draws its table differently, the button
+  has no effect there, but the game still starts.
 
 ## Testing
 

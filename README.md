@@ -80,7 +80,7 @@ Recipe set rules (all off by default, per pattern, also on the selection screen'
 
 | Setting | Effect | Default |
 | --- | --- | :---: |
-| Reversible recipes | Off / Keep compressing / Drop both: handles exact inverse pairs such as 9 ingots to block and back. Keep compressing keeps the many-to-one direction; 1 to 1 pairs only go with Drop both | Off |
+| Reversible recipes | Off / Keep compressing / Drop both: handles exact inverse pairs such as 9 ingots to block and back, also when a recipe accepts several variants of the block. Keep compressing keeps the many-to-one direction; 1 to 1 pairs only go with Drop both | Off |
 | Merge duplicate recipes | Merges recipes with identical inputs/outputs but different IDs, keeping the smallest recipe ID | Off |
 | Skip recipes with hidden items | Skips recipes whose output is hidden in JEI or whose whole input slot is hidden; only for patterns created from a JEI scan | Off |
 
@@ -103,11 +103,13 @@ The default-on **Amplifying cycles** qualification recognizes direct gain loops 
 
 The routing engine is bundled inside this mod. Thunderbolt and AE2 Lightning Tech are not dependencies. If either is installed, its ordinary CPUs continue to use that installed mod's own behavior; AE All Pattern routing applies only while an online Tianshu Router is present.
 
+**Short message for missing ingredients.** When an order cannot be crafted, AE2 lists everything that is missing. The list button to the left of the confirmation screen replaces this list with one sentence, such as *Not enough resources to craft 64× Iron Ingot*; a second click brings the list back. It works without a Router, is off by default, and every player sets it for themselves.
+
 ### Compatibility
 
 | Component | Support |
 | --- | --- |
-| AE All Pattern | 0.2.11-beta.4 |
+| AE All Pattern | 0.2.12-beta.1 |
 | Minecraft | 1.20.1 |
 | Mod loader | Forge 47.1.25+ (build: 47.4.20) |
 | Java | 17 |
@@ -200,7 +202,7 @@ AE 全样板用于减少 AE2 自动化中重复编码、整理和维护成百上
 
 | 选项 | 作用 | 默认 |
 | --- | --- | :---: |
-| 可逆配方 | 关闭 / 保留压缩 / 两者都移除：处理精确互逆的配方对（如 9 锭 ⇄ 1 块）。“保留压缩”会保留多对一的一方；1 对 1 的配方对只有“两者都移除”才会移除 | 关闭 |
+| 可逆配方 | 关闭 / 保留压缩 / 两者都移除：处理精确互逆的配方对（如 9 锭 ⇄ 1 块），配方接受该方块的多种变体时也算在内。“保留压缩”会保留多对一的一方；1 对 1 的配方对只有“两者都移除”才会移除 | 关闭 |
 | 合并重复配方 | 合并输入输出完全相同但 ID 不同的配方，保留配方 ID 最小的一个 | 关闭 |
 | 跳过含隐藏物品的配方 | 跳过产物在 JEI 中被隐藏或整个输入槽被隐藏的配方；仅适用于 JEI 扫描生成的样板 | 关闭 |
 
@@ -223,11 +225,13 @@ AE 全样板用于减少 AE2 自动化中重复编码、整理和维护成百上
 
 路由引擎已经完整内置，本模组不依赖 Thunderbolt 或 AE2 Lightning Tech。即使玩家安装了它们，普通闪电科技 CPU 仍由玩家安装的对应版本自行管理；只有网络中存在在线的天枢路由器时，AE 全样板才会应用自己的路由逻辑。
 
+**缺料简短提示。** 订单无法合成时，AE2 会列出所有缺少的材料。确认界面左侧的列表按钮可以用一句话代替该列表，例如“材料不足，无法合成 64× 铁锭”；再次点击即可恢复列表。该按钮不需要路由器，默认关闭，由每位玩家自行设置。
+
 ### 兼容与依赖
 
 | 组件 | 支持情况 |
 | --- | --- |
-| AE 全样板 | 0.2.11-beta.4 |
+| AE 全样板 | 0.2.12-beta.1 |
 | Minecraft | 1.20.1 |
 | 模组加载器 | Forge 47.1.25+（编译：47.4.20） |
 | Java | 17 |

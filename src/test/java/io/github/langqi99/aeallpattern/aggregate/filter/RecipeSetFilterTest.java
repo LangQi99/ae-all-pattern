@@ -224,14 +224,111 @@ class RecipeSetFilterTest {
         assertEquals(2, both.droppedReversible());
     }
 
+    /** {@code slots} slots of one item each, every slot accepting all of {@code from}. */
+    private static RecipeShape<String> convAny(String id, Set<String> from, String to, int slots, long outAmount) {
+        return shape(id, "r:" + id, false, false,
+                java.util.Collections.nCopies(slots, new RecipeShape.Slot<>(from, 1)), List.of(out(to, outAmount)));
+    }
+
     @Test
     @SuppressWarnings("unchecked")
-    void tagSlotDoesNotQualify() {
-        var tag = shape("c", "r:c", false, false,
-                List.of(new RecipeShape.Slot<>(set("x", "x2"), 9)), List.of(out("y", 1)));
-        var r = analyze(KEEP, tag, decomp("d", 1, 9));
-        assertEquals(0, r.reversiblePairs());
+    void unpackingRecipeWithBlockVariantsIsPaired() {
+        var pack = conv("pack", "ingot", "block", 9, 1, 1);
+        var unpack = convAny("unpack", set("block", "chiseled", "bricks"), "ingot", 1, 9);
+        var keep = analyze(KEEP, pack, unpack);
+        assertEquals(Set.of("unpack"), keep.excluded().keySet());
+        assertEquals(ExclusionReason.REVERSIBLE, keep.reason("unpack"));
+        assertEquals(1, keep.reversiblePairs());
+        assertEquals(1, keep.droppedReversible());
+        var both = analyze(BOTH, unpack, pack);
+        assertEquals(Set.of("pack", "unpack"), both.excluded().keySet());
+        assertEquals(1, both.reversiblePairs());
+        assertEquals(2, both.droppedReversible());
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void leadingVariantDoesNotHideThePair() {
+        var r = analyze(KEEP, convAny("unpack", set("chiseled", "block"), "ingot", 1, 9),
+                conv("pack", "ingot", "block", 9, 1, 1));
+        assertEquals(Set.of("unpack"), r.excluded().keySet());
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void bothRecipesMayAcceptSeveralItems() {
+        var r = analyze(KEEP, convAny("pack", set("other_ingot", "ingot"), "block", 9, 1),
+                convAny("unpack", set("block", "chiseled"), "ingot", 1, 9));
+        assertEquals(Set.of("unpack"), r.excluded().keySet());
+        assertEquals(1, r.reversiblePairs());
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void onlyItemsThatFillEverySlotCount() {
+        var shared = shape("pack", "r:pack", false, false,
+                List.of(new RecipeShape.Slot<>(set("a", "ingot"), 4), new RecipeShape.Slot<>(set("ingot", "b"), 5)),
+                List.of(out("block", 1)));
+        assertEquals(Set.of("unpack"),
+                analyze(KEEP, shared, conv("unpack", "block", "ingot", 1, 1, 9)).excluded().keySet());
+
+        var mixed = shape("pack", "r:pack", false, false,
+                List.of(new RecipeShape.Slot<>(set("a", "ingot"), 4), new RecipeShape.Slot<>(set("a", "b"), 5)),
+                List.of(out("block", 1)));
+        var r = analyze(KEEP, mixed, conv("unpack", "block", "ingot", 1, 1, 9));
         assertTrue(r.excluded().isEmpty());
+        assertEquals(0, r.reversiblePairs());
+    }
+
+    /** 3 quartz blocks make 6 slabs, 2 slabs make 1 chiseled block: the amounts cancel out, but nobody undoes anything. */
+    @Test
+    @SuppressWarnings("unchecked")
+    void amountsHaveToMirrorEachOtherWhenThereIsAChoice() {
+        var slabs = convAny("slabs", set("quartz_block", "chiseled_quartz_block"), "slab", 3, 6);
+        var chiseled = conv("chiseled", "slab", "chiseled_quartz_block", 2, 1, 1);
+        for (var settings : List.of(KEEP, BOTH)) {
+            var r = analyze(settings, slabs, chiseled);
+            assertTrue(r.excluded().isEmpty());
+            assertEquals(0, r.reversiblePairs());
+        }
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void swappingVariantsOneToOneIsNoPair() {
+        var r = analyze(BOTH, convAny("1", set("a", "b"), "c", 1, 1), convAny("2", set("c", "d"), "a", 1, 1));
+        assertTrue(r.excluded().isEmpty());
+        assertEquals(0, r.reversiblePairs());
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void recipeAcceptingItsOwnProductIsNoPair() {
+        var r = analyze(BOTH, convAny("copy", set("block", "ingot"), "ingot", 1, 9),
+                conv("pack", "ingot", "block", 9, 1, 1));
+        assertTrue(r.excluded().isEmpty());
+    }
+
+    @Test
+    void largeVariantTableStaysAndIsFast() {
+        int n = 600;
+        List<String> variants = new java.util.ArrayList<>(n);
+        for (int i = 0; i < n; i++) {
+            variants.add("v" + i);
+        }
+        List<RecipeShape<String>> recipes = new java.util.ArrayList<>(n + 2);
+        for (int i = 0; i < n; i++) {
+            Set<String> others = new LinkedHashSet<>(variants);
+            others.remove("v" + i);
+            recipes.add(convAny("t" + i, others, "v" + i, 1, 1));
+        }
+        recipes.add(convAny("unpack", new LinkedHashSet<>(variants), "ingot", 1, 9));
+        recipes.add(conv("pack", "ingot", "v" + (n - 1), 9, 1, 1));
+        long start = System.nanoTime();
+        var r = RecipeSetFilter.analyze(recipes, KEEP);
+        assertTrue(System.nanoTime() - start < 2_000_000_000L);
+        assertEquals(Set.of("unpack"), r.excluded().keySet());
+        assertEquals(1, r.reversiblePairs());
     }
 
     @Test

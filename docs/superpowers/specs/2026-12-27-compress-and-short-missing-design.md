@@ -55,8 +55,9 @@ Drop both drops both.
 
 Measured with the saved crafting table recipes of a Project Infinity world (13,260 recipes, item
 substitution on): 77 more unpacking recipes are recognized, all *1 → 9*, for example iron, gold, diamond,
-emerald and lapis blocks. `minecraft:quartz_slab` stays. The search compares about 32,000 items for this
-catalog. With item substitution off every slot has one item, so nothing changes.
+emerald and lapis blocks. `minecraft:quartz_slab` stays; with approach B vanilla alone would lose four slab
+recipes. The analysis of this catalog takes about 55 ms instead of 40 ms, once per expansion. With item
+substitution off every slot has one item, so nothing changes.
 
 ## Part 2: the short message
 

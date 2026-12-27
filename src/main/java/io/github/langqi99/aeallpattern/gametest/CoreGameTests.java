@@ -4088,6 +4088,10 @@ public final class CoreGameTests {
                         List.of(stack(Items.IRON_BLOCK, 1)), stack(Items.IRON_INGOT, 9)),
                 ironCraftingRecipe("rsf-compress-copy", new ResourceLocation("aeallpattern", "rsf_iron_block_copy"),
                         nineIngots, stack(Items.IRON_BLOCK, 1)));
+        return craftingAggregate(helper, machine, recipes);
+    }
+
+    private static ItemStack craftingAggregate(GameTestHelper helper, String machine, List<AggregateRecipe> recipes) {
         net.minecraft.server.MinecraftServer server = helper.getLevel().getServer();
         AggregatePatternRef ref = AggregatePatternLibrary.get(server).put(
                 server, new ResourceLocation("aeallpattern", machine),
@@ -4130,6 +4134,58 @@ public final class CoreGameTests {
         assertValueEqual(helper,
                 AggregatePatternExpander.filterResult(aggregate, helper.getLevel()).reason("rsf-decompress"),
                 ExclusionReason.REVERSIBLE, "decompress recipe was not excluded as reversible");
+        helper.succeed();
+    }
+
+    /** Chisel mods let a recipe such as "iron block to 9 ingots" accept every variant of the block. */
+    @GameTest(template = "empty", timeoutTicks = 40)
+    public static void keepCompressingDropsUnpackingOfBlockVariants(GameTestHelper helper) {
+        ResourceLocation unpackId = new ResourceLocation("aeallpattern", "rsf_iron_from_any_block");
+        var unpack = net.minecraft.world.item.crafting.RecipeSerializer.SHAPELESS_RECIPE.fromJson(
+                unpackId, com.google.gson.JsonParser.parseString("""
+                {"type": "minecraft:crafting_shapeless",
+                 "ingredients": [[{"item": "minecraft:chiseled_stone_bricks"}, {"item": "minecraft:iron_block"}]],
+                 "result": {"item": "minecraft:iron_ingot", "count": 9}}
+                """).getAsJsonObject());
+        List<AggregateRecipe> recipes = List.of(
+                ironCraftingRecipe("rsf-pack", new ResourceLocation("minecraft", "iron_block"),
+                        java.util.Collections.nCopies(9, stack(Items.IRON_INGOT, 1)), stack(Items.IRON_BLOCK, 1)),
+                // The variant leads, so the leading ingredient alone would not reveal the pair.
+                ironCraftingRecipe("rsf-unpack-any", unpackId,
+                        List.of(stack(Items.CHISELED_STONE_BRICKS, 1)), stack(Items.IRON_INGOT, 9)));
+        ItemStack aggregate = craftingAggregate(helper, "rsf_block_variants_machine", recipes);
+        withRecipe(helper.getLevel().getServer(), unpack, () -> {
+            assertValueEqual(helper, childIds(AggregatePatternExpander.expand(aggregate, helper.getLevel())),
+                    List.of("rsf-pack", "rsf-unpack-any"), "rules off must publish both recipes");
+            for (ReversibleMode mode : List.of(ReversibleMode.KEEP_COMPRESSING, ReversibleMode.DROP_BOTH)) {
+                setRecipeFilters(aggregate, new RecipeFilterOptions(mode, false, false));
+                assertValueEqual(helper, childIds(AggregatePatternExpander.expand(aggregate, helper.getLevel())),
+                        mode == ReversibleMode.DROP_BOTH ? List.of() : List.of("rsf-pack"),
+                        "unpacking recipe that accepts block variants survived " + mode);
+            }
+            // Without item substitution the recipe takes only the variant, and nobody packs that one.
+            disableItemSubstitutions(aggregate);
+            setRecipeFilters(aggregate, new RecipeFilterOptions(ReversibleMode.KEEP_COMPRESSING, false, false));
+            assertValueEqual(helper, childIds(AggregatePatternExpander.expand(aggregate, helper.getLevel())),
+                    List.of("rsf-pack", "rsf-unpack-any"), "a recipe that takes only the variant was dropped");
+        });
+        helper.succeed();
+    }
+
+    /** 3 quartz blocks make 6 slabs and 2 slabs make 1 chiseled block: related, but nothing is undone. */
+    @GameTest(template = "empty", timeoutTicks = 40)
+    public static void reversibleRulesKeepVanillaSlabs(GameTestHelper helper) {
+        ItemStack aggregate = craftingAggregate(helper, "rsf_slabs_machine", List.of(
+                ironCraftingRecipe("rsf-slabs", new ResourceLocation("minecraft", "quartz_slab"),
+                        java.util.Collections.nCopies(3, stack(Items.QUARTZ_BLOCK, 1)), stack(Items.QUARTZ_SLAB, 6)),
+                ironCraftingRecipe("rsf-chiseled", new ResourceLocation("minecraft", "chiseled_quartz_block"),
+                        java.util.Collections.nCopies(2, stack(Items.QUARTZ_SLAB, 1)),
+                        stack(Items.CHISELED_QUARTZ_BLOCK, 1))));
+        for (ReversibleMode mode : List.of(ReversibleMode.KEEP_COMPRESSING, ReversibleMode.DROP_BOTH)) {
+            setRecipeFilters(aggregate, new RecipeFilterOptions(mode, false, false));
+            assertValueEqual(helper, childIds(AggregatePatternExpander.expand(aggregate, helper.getLevel())),
+                    List.of("rsf-slabs", "rsf-chiseled"), "quartz slabs were taken for a reversible pair by " + mode);
+        }
         helper.succeed();
     }
 

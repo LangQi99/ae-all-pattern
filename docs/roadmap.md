@@ -59,14 +59,14 @@ Phase 0–5 记录初始建设阶段，Phase 6 汇总之后已完成的主要工
 - [x] 样板供应器附属兼容，以及 Project Infinity 版本组合的 GameTest。
 - [x] 链接器负载均衡、智能翻倍、投料间隔与 TPS 保护。
 - [x] 配方集规则与跨 tick 后台展开。
-- [x] 规则页与单配方选项（代码完成，尚未发布）。
+- [x] 规则页与单配方选项。
 
 ## 下一步
 
 理由、来源与未采纳的想法见[功能想法与优先级](product/feature-ideas.md)。
 
 - [ ] M0：合并已有分支（规则页、空输入修复、CI 修复、Smart Doubling、Material Groups）。
-- [x] M1（代码完成，尚未发布）：优先原料，修复 LangQi99/ae-all-pattern#53（[设计](superpowers/specs/2026-12-24-preferred-ingredients-design.md)、[计划](superpowers/plans/2026-12-24-preferred-ingredients.md)）。
+- [x] M1（0.2.11-beta.4）：优先原料，修复 LangQi99/ae-all-pattern#53（[设计](superpowers/specs/2026-12-24-preferred-ingredients-design.md)、[计划](superpowers/plans/2026-12-24-preferred-ingredients.md)）。
 - [ ] M2：选择界面的查找、说明与整理。
 - [ ] M3：路由器优先使用现有库存，并说明选择原因。
 - [ ] M4：在样板与玩家之间共享规则。

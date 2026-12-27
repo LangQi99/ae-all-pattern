@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.2.11-beta.4 - unreleased
+## 0.2.11-beta.4 - 2026-12-27
 
 - Finish running crafting jobs before updating: patterns whose leading ingredient changes get a new definition, and a running job can lose its pattern. With `aggregatePattern.ingredientPreference = []` nearly every recipe keeps its old ingredient. From an earlier 0.2.11 beta, patterns with a "Set options" rule or with options for single recipes are published anew as well. Saved patterns, selections and catalogs stay valid.
 - Aggregate patterns lead with a sensible ingredient when a recipe accepts several. The new config list `aggregatePattern.ingredientPreference` (mod IDs or item IDs, default `["minecraft"]`) replaces the alphabetical choice, which picked Bifrost glass for any glass. Recipes without a match usually keep the old choice. The management screen, the search and the rules show the ingredient the pattern uses, and a changed list takes effect without a restart (LangQi99/ae-all-pattern#53).

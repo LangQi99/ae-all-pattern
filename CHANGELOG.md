@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- ExtendedAE Plus Smart Doubling can group aggregate crafts into a single batch when all providers holding the pattern allow it. A request for 64 items can run as one 64x craft.
+
 ## 0.2.11-beta.4 - 2026-12-27
 
 - Finish running crafting jobs before updating: patterns whose leading ingredient changes get a new definition, and a running job can lose its pattern. With `aggregatePattern.ingredientPreference = []` nearly every recipe keeps its old ingredient. From an earlier 0.2.11 beta, patterns with a "Set options" rule or with options for single recipes are published anew as well. Saved patterns, selections and catalogs stay valid.

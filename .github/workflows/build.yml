@@ -25,6 +25,8 @@ jobs:
           distribution: temurin
           java-version: '21'
       - uses: gradle/actions/setup-gradle@v4
+      - name: Check documentation links, index and versions
+        run: python3 tools/check_docs.py
       - name: Compile, unit test, and verify release contents
         run: ./gradlew clean check build --stacktrace
       - name: Upload release JAR
@@ -145,6 +147,22 @@ jobs:
               -Pruntime_neoecoae=false -Pruntime_ae_provider_addons=false
               -Pruntime_packaged_addons=false -Pruntime_mekanism_addons=false
               -Pexpected_test_mods=emi,toomanyrecipeviewers,ae2jeiintegration
+          - name: EMI-only
+            properties: >-
+              -Pclient_smoke_test=true -Pruntime_jei=false -Pruntime_emi=true -Pruntime_tmrv=false
+              -Pruntime_mekanism=false -Pruntime_mystical_agriculture=false
+              -Pruntime_create=false -Pruntime_industrial_foregoing=false
+              -Pruntime_neoecoae=false -Pruntime_ae_provider_addons=false
+              -Pruntime_packaged_addons=false -Pruntime_mekanism_addons=false
+              -Pexpected_test_mods=emi
+          - name: no recipe viewer
+            properties: >-
+              -Pclient_smoke_test=true -Pruntime_jei=false -Pruntime_emi=false
+              -Pruntime_mekanism=false -Pruntime_mystical_agriculture=false
+              -Pruntime_create=false -Pruntime_industrial_foregoing=false
+              -Pruntime_neoecoae=false -Pruntime_ae_provider_addons=false
+              -Pruntime_packaged_addons=false -Pruntime_mekanism_addons=false
+              -Pexpected_test_mods=ae2
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -156,6 +174,7 @@ jobs:
         run: |
           mkdir -p run/config
           printf '%s\n' 'earlyWindowControl = false' > run/config/fml.toml
+          printf '%s\n' 'onboardAccessibility:false' > run/options.txt
           timeout 600s xvfb-run --auto-servernum ./gradlew runClient ${{ matrix.properties }} --stacktrace
       - name: Verify smoke-test completion marker
         run: grep -F 'CLIENT_SMOKE_TEST_PASSED' run/logs/latest.log
@@ -165,6 +184,53 @@ jobs:
         with:
           name: client-${{ matrix.name }}-failure-${{ github.run_id }}
           path: |
+            run/logs/**
+            run/crash-reports/**
+          if-no-files-found: ignore
+
+  screens:
+    name: Screens in the real client
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      MINIMAL: >-
+        -Pruntime_jei=false -Pruntime_emi=false -Pruntime_mekanism=false
+        -Pruntime_mystical_agriculture=false -Pruntime_create=false
+        -Pruntime_industrial_foregoing=false -Pruntime_neoecoae=false
+        -Pruntime_ae_provider_addons=false -Pruntime_packaged_addons=false
+        -Pruntime_mekanism_addons=false
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Prepare an isolated world
+        run: |
+          ./gradlew runGameTestServer -Pgametest_directory=run-gametest-screens $MINIMAL --stacktrace
+          grep -E 'All [1-9][0-9]* required tests passed :\)' run-gametest-screens/logs/latest.log
+          mkdir -p run/config run/saves
+          cp -r run-gametest-screens/world run/saves/ScreenTest
+          printf '%s\n' 'earlyWindowControl = false' > run/config/fml.toml
+          printf '%s\n' 'onboardAccessibility:false' > run/options.txt
+      - name: Open the crafting confirmation and the ingredient menu
+        run: >-
+          timeout 600s xvfb-run --auto-servernum ./gradlew runClient $MINIMAL --stacktrace
+          -Pclient_smoke_test=true -Pclient_screen_smoke_test=true -Pquickplay_world=ScreenTest
+      - name: Verify that every screen test passed
+        run: |
+          for marker in PRODUCTION_SCREEN_SMOKE_TEST_PASSED ROUTING_GUI_SYNC_SMOKE_TEST_PASSED \
+              INGREDIENT_MENU_CLIENT_TEST_PASSED CLIENT_SMOKE_TEST_PASSED; do
+            grep -F "$marker" run/logs/latest.log
+          done
+      - name: Upload the screenshots and logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: screens-${{ github.run_id }}
+          path: |
+            run/screenshots/**
             run/logs/**
             run/crash-reports/**
           if-no-files-found: ignore
@@ -195,6 +261,17 @@ jobs:
               -Pruntime_mekanism_addons=false
               -Pexpected_test_mods=aeallpattern,ae2
               -Pforbidden_test_mods=jei,emi,toomanyrecipeviewers,mekanism,appmek,create,industrialforegoing,mysticalagriculture,neoecoae,extendedae,advanced_ae,ae2cs,ae2lt,packagedauto
+          # The mixins depend on AE2 internals, and players may use any 19.2.x from 19.2.17 on.
+          - name: newest-AE2
+            properties: >-
+              -Pruntime_jei=false -Pruntime_emi=false -Pruntime_mekanism=false
+              -Pruntime_mystical_agriculture=false -Pruntime_create=false
+              -Pruntime_industrial_foregoing=false -Pruntime_neoecoae=false
+              -Pruntime_ae_provider_addons=false -Pruntime_packaged_addons=false
+              -Pruntime_mekanism_addons=false
+              -Pae2_version=19.2.20 -Pexpected_ae2_version=19.2.20
+              -Pexpected_test_mods=aeallpattern,ae2
+              -Pforbidden_test_mods=jei,emi,toomanyrecipeviewers
           - name: JEI-only
             properties: >-
               -Pruntime_jei=true -Pruntime_emi=false -Pruntime_mekanism=false

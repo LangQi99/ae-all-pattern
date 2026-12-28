@@ -9,6 +9,7 @@ import net.minecraft.client.renderer.LevelRenderer;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.debug.DebugRenderer;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
@@ -31,12 +32,27 @@ public final class ClientEvents {
     public static void register() {
         NeoForge.EVENT_BUS.addListener(ClientEvents::renderBindings);
         NeoForge.EVENT_BUS.addListener(ClientEvents::onLogout);
-        NeoForge.EVENT_BUS.addListener(ClientJeiAggregateScanner::onRightClickBlock);
-        NeoForge.EVENT_BUS.addListener(ClientJeiAggregateScanner::onClientTick);
-        NeoForge.EVENT_BUS.addListener(AggregateStartupRefreshService::onClientTick);
+        if (recipeViewerLoaded()) {
+            NeoForge.EVENT_BUS.addListener(ClientJeiAggregateScanner::onRightClickBlock);
+            NeoForge.EVENT_BUS.addListener(ClientJeiAggregateScanner::onClientTick);
+            NeoForge.EVENT_BUS.addListener(AggregateStartupRefreshService::onClientTick);
+        }
+        if (ModList.get().isLoaded("emi") && ModList.get().isLoaded("toomanyrecipeviewers")) {
+            // Only scanned with EMI + TooManyRecipeViewers; the guard keeps EMI classes unloaded otherwise.
+            NeoForge.EVENT_BUS.addListener(
+                    io.github.langqi99.aeallpattern.compat.emi.EmiAggregateScanner::onClientTick);
+        }
         if (Boolean.getBoolean("aeallpattern.clientSmokeTest")) {
             NeoForge.EVENT_BUS.addListener(ClientEvents::runClientSmokeTest);
         }
+    }
+
+    /**
+     * JEI, or TooManyRecipeViewers, which brings the JEI API under JEI's mod id. The recipe scanner
+     * cannot be loaded without that API, and EMI alone does not contain it.
+     */
+    private static boolean recipeViewerLoaded() {
+        return ModList.get().isLoaded("jei");
     }
 
     private static void runClientSmokeTest(net.neoforged.neoforge.client.event.ClientTickEvent.Post event) {
@@ -45,11 +61,22 @@ public final class ClientEvents {
             if (ImmersiveCatalystClientTest.tick(minecraft)) minecraft.stop();
             return;
         }
+        boolean screenSmoke = Boolean.getBoolean("aeallpattern.clientScreenSmokeTest");
         if (Boolean.getBoolean("aeallpattern.compatibilitySmokeTest")) {
             if (CompatibilityClientSmokeTest.tick(minecraft)) {
                 AeAllPattern.LOGGER.info("CLIENT_SMOKE_TEST_PASSED");
                 minecraft.stop();
             }
+            return;
+        }
+        if (screenSmoke
+                && !ProductionScreenSmokeTest.tick(minecraft)) {
+            return;
+        }
+        if (screenSmoke && !IngredientMenuClientTest.tick(minecraft)) {
+            return;
+        }
+        if (!screenSmoke && !(minecraft.screen instanceof net.minecraft.client.gui.screens.TitleScreen)) {
             return;
         }
         if (minecraft.screen == null || ++smokeTestTicks < 20) {
@@ -59,6 +86,16 @@ public final class ClientEvents {
             String modId = value.trim();
             if (!modId.isEmpty() && !ModList.get().isLoaded(modId)) {
                 throw new IllegalStateException("Client smoke test expected mod '" + modId + "' but it was not loaded");
+            }
+        }
+        for (String path : java.util.List.of(
+                "models/item/aggregate_pattern.json",
+                "models/item/pattern_binder.json",
+                "models/block/pattern_linker.json",
+                "blockstates/pattern_linker.json")) {
+            ResourceLocation resource = ResourceLocation.fromNamespaceAndPath(AeAllPattern.MOD_ID, path);
+            if (minecraft.getResourceManager().getResource(resource).isEmpty()) {
+                throw new IllegalStateException("Client smoke test could not load resource '" + resource + "'");
             }
         }
         AeAllPattern.LOGGER.info("CLIENT_SMOKE_TEST_PASSED");
@@ -86,7 +123,9 @@ public final class ClientEvents {
         io.github.langqi99.aeallpattern.aggregate.AggregateMetadataView.replace(java.util.List.of());
         AggregateStartupRefreshService.reset();
         io.github.langqi99.aeallpattern.compat.mekanism.RotaryCondensentratorSupport.clearDirections();
-        ClientJeiAggregateScanner.clearPendingRotaryScan();
+        if (recipeViewerLoaded()) {
+            ClientJeiAggregateScanner.clearPendingRotaryScan();
+        }
     }
 
     private static void renderBindings(RenderLevelStageEvent event) {

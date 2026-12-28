@@ -14,4 +14,7 @@ public interface CraftConfirmRoutingMenu {
     GenericStack aeallpattern$getByproductWarning();
 
     int aeallpattern$getByproductWarningKinds();
+
+    /** What the player ordered, or null while nothing is planned or another mod started the calculation. */
+    GenericStack aeallpattern$getRequestedStack();
 }

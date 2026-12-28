@@ -48,6 +48,14 @@ final class SelectionGridScroll {
         return (trackHeight - thumbHeight) * clampRow(row, total, columns, visibleRows) / max;
     }
 
+    /**
+     * Row to show once a result page arrived: a page the player asked for starts at the top, a page
+     * the server refreshed on its own (after a tile click, for example) keeps the current row.
+     */
+    static int rowAfterResult(int row, boolean requested, int total, int columns, int visibleRows) {
+        return requested ? 0 : clampRow(row, total, columns, visibleRows);
+    }
+
     static int rowForEntry(int entryIndex, int columns) {
         return columns <= 0 ? 0 : Math.max(0, entryIndex) / columns;
     }

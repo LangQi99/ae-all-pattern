@@ -3,15 +3,17 @@ package io.github.langqi99.aeallpattern.mixin;
 import appeng.api.crafting.IPatternDetails;
 import appeng.api.crafting.PatternDetailsHelper;
 import appeng.api.networking.IManagedGridNode;
-import appeng.api.networking.crafting.ICraftingProvider;
 import appeng.api.stacks.AEKey;
 import appeng.helpers.patternprovider.PatternProviderLogic;
 import appeng.helpers.patternprovider.PatternProviderLogicHost;
 import appeng.util.inv.AppEngInternalInventory;
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import io.github.langqi99.aeallpattern.aggregate.AggregatePatternExpander;
 import io.github.langqi99.aeallpattern.aggregate.AggregatePatternMarkerDetails;
 import io.github.langqi99.aeallpattern.aggregate.AggregateProviderRefreshService;
 import io.github.langqi99.aeallpattern.compat.TechStartPatternCompat;
+import io.github.langqi99.aeallpattern.registry.ModDataComponents;
 import java.util.List;
 import java.util.Set;
 import org.spongepowered.asm.mixin.Final;
@@ -19,8 +21,6 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.gen.Invoker;
 import org.spongepowered.asm.mixin.injection.At;
-import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /** Expands one aggregate item into every child recipe published by the provider. */
 @Mixin(value = PatternProviderLogic.class, remap = false)
@@ -41,16 +41,24 @@ public abstract class PatternProviderLogicMixin {
     @Final
     private Set<AEKey> patternInputs;
 
-    @Shadow @Final private IManagedGridNode mainNode;
-
     @Invoker("updatePatterns")
     public abstract void aeallpattern$rerunUpdatePatterns();
 
     @org.spongepowered.asm.mixin.Unique
     private List<IPatternDetails> aeallpattern$lastPublished = List.of();
 
-    @Inject(method = "updatePatterns", at = @At("HEAD"), cancellable = true)
-    private void aeallpattern$expandAggregatePatterns(CallbackInfo callback) {
+    /**
+     * Runs right before AE2's own {@code updatePatterns} hands the list to the grid. AE2's body has
+     * already decoded every slot (an aggregate decodes to its marker); this replaces that list with
+     * the published children, so the grid never sees a marker. The method is not cancelled, so
+     * other mods' TAIL injectors on {@code updatePatterns} (mae2, ExtendedAE Plus) still run and see
+     * the children.
+     */
+    @WrapOperation(method = "updatePatterns",
+            at = @At(value = "INVOKE",
+                    target = "Lappeng/api/networking/crafting/ICraftingProvider;"
+                            + "requestUpdate(Lappeng/api/networking/IManagedGridNode;)V"))
+    private void aeallpattern$expandAggregatePatterns(IManagedGridNode node, Operation<Void> requestUpdate) {
         var blockEntity = host.getBlockEntity();
         if (blockEntity.getLevel() instanceof net.minecraft.server.level.ServerLevel serverLevel) {
             AggregateProviderRefreshService.track(
@@ -59,7 +67,6 @@ public abstract class PatternProviderLogicMixin {
         }
         patterns.clear();
         patternInputs.clear();
-        patterns.removeIf(AggregatePatternMarkerDetails.class::isInstance);
         var level = blockEntity.getLevel();
         if (level != null) {
             for (var stack : patternInventory) {
@@ -67,13 +74,23 @@ public abstract class PatternProviderLogicMixin {
                 if (expanded.isEmpty()) {
                     // Cold expansions of large aggregates are spread across ticks with a tiny
                     // budget; the callback re-runs this refresh once the complete list is ready.
+                    var selection = stack.get(ModDataComponents.AGGREGATE_PATTERN_SELECTION.get());
+                    var rules = stack.get(ModDataComponents.AGGREGATE_PATTERN_RULES.get());
                     expanded = AggregatePatternExpander.expandScheduled(
                             stack, level, this::aeallpattern$rerunUpdatePatterns);
+                    // Expanding can migrate or reconcile the item, and an idle chunk is not saved by itself.
+                    if (selection != stack.get(ModDataComponents.AGGREGATE_PATTERN_SELECTION.get())
+                            || rules != stack.get(ModDataComponents.AGGREGATE_PATTERN_RULES.get())) {
+                        host.saveChanges();
+                    }
                 }
                 if (expanded.isEmpty()) {
                     var decoded = PatternDetailsHelper.decodePattern(stack, level);
-                    // A fully deselected aggregate decodes to a placeholder marker: it keeps the
-                    // slot valid but must never reach the network as a real pattern.
+                    // A fully deselected aggregate decodes to a placeholder marker, and so does one
+                    // whose rule-filtered children are still pending: it keeps the slot valid but
+                    // must never reach the network. A pending one needs no extra work here: the
+                    // expandScheduled call above already registered the refresh that republishes
+                    // the filtered children once the expansion completes.
                     if (decoded instanceof AggregatePatternMarkerDetails marker && marker.isPlaceholder()) {
                         continue;
                     }
@@ -84,10 +101,10 @@ public abstract class PatternProviderLogicMixin {
             }
         }
 
-        patternInputs.clear();
         for (IPatternDetails pattern : patterns) {
             for (IPatternDetails.IInput input : pattern.getInputs()) {
                 for (var possibleInput : input.getPossibleInputs()) {
+                    if (possibleInput == null) continue;
                     patternInputs.add(possibleInput.what().dropSecondary());
                 }
             }
@@ -97,8 +114,7 @@ public abstract class PatternProviderLogicMixin {
         // the next terminal open, which is the reported lag. Only publish on real changes.
         if (!aeallpattern$lastPublished.equals(patterns)) {
             aeallpattern$lastPublished = List.copyOf(patterns);
-            ICraftingProvider.requestUpdate(mainNode);
+            requestUpdate.call(node);
         }
-        callback.cancel();
     }
 }

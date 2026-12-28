@@ -5,13 +5,17 @@ import io.github.langqi99.aeallpattern.binding.AnchorSelection;
 import io.github.langqi99.aeallpattern.aggregate.AggregatePatternRef;
 import io.github.langqi99.aeallpattern.aggregate.AggregatePatternOptions;
 import io.github.langqi99.aeallpattern.aggregate.AggregatePatternSelection;
+import io.github.langqi99.aeallpattern.aggregate.rules.AggregatePatternRules;
+import io.github.langqi99.aeallpattern.aggregate.rules.StoredRules;
 import net.minecraft.core.component.DataComponentType;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.network.codec.ByteBufCodecs;
+import net.minecraft.world.item.ItemStack;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.neoforge.registries.DeferredHolder;
 import net.neoforged.neoforge.registries.DeferredRegister;
 import com.mojang.serialization.Codec;
+import org.jetbrains.annotations.Nullable;
 
 public final class ModDataComponents {
     private static final DeferredRegister.DataComponents COMPONENTS =
@@ -42,8 +46,32 @@ public final class ModDataComponents {
                     .persistent(AggregatePatternSelection.CODEC)
                     .networkSynchronized(AggregatePatternSelection.STREAM_CODEC)
                     .cacheEncoding());
+    public static final DeferredHolder<DataComponentType<?>, DataComponentType<StoredRules>>
+            AGGREGATE_PATTERN_RULES = COMPONENTS.registerComponentType("aggregate_pattern_rules", builder -> builder
+                    .persistent(StoredRules.CODEC)
+                    .networkSynchronized(ByteBufCodecs.fromCodecWithRegistries(StoredRules.CODEC))
+                    .cacheEncoding());
 
     private ModDataComponents() {
+    }
+
+    /** The stored rules, or null when there are none or this version cannot read them. */
+    public static @Nullable AggregatePatternRules getAggregatePatternRules(ItemStack stack) {
+        StoredRules stored = stack.get(AGGREGATE_PATTERN_RULES.get());
+        return stored == null ? null : stored.rules();
+    }
+
+    /** Also true for rules that this version cannot read. */
+    public static boolean hasAggregatePatternRules(ItemStack stack) {
+        return stack.has(AGGREGATE_PATTERN_RULES.get());
+    }
+
+    public static void setAggregatePatternRules(ItemStack stack, AggregatePatternRules rules) {
+        stack.set(AGGREGATE_PATTERN_RULES.get(), new StoredRules(rules, null));
+    }
+
+    public static void clearAggregatePatternRules(ItemStack stack) {
+        stack.remove(AGGREGATE_PATTERN_RULES.get());
     }
 
     public static void register(IEventBus modBus) {

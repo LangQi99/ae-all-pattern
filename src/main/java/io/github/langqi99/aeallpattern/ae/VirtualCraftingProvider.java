@@ -34,6 +34,18 @@ public final class VirtualCraftingProvider implements ICraftingProvider {
     private final IncomingBuffer buffer;
     private volatile List<IPatternDetails> patterns = List.of();
     private Map<VirtualPatternDetails, PatternRoute> routes = Map.of();
+    /** Routes per recipe (stable key covers adapter, recipe, inputs and outputs): same-recipe machines. */
+    private Map<String, List<PatternRoute>> siblings = Map.of();
+    /**
+     * Distinct route stable keys per bound machine, for the per-machine busy check. Replaced (never
+     * mutated) on every commit, so its identity also identifies the route set.
+     */
+    private volatile Map<java.util.UUID, Set<String>> routeKeysByBinding = Map.of();
+    /**
+     * Last {@link #isBusy()} answer with everything it depends on. One immutable record in one
+     * volatile field, so AE's crafting-calculator thread never sees a torn or stale-keyed answer.
+     */
+    private volatile BusySnapshot busySnapshot;
     private long catalogGeneration;
     private boolean lastAvailable;
     private RefreshJob refreshJob;
@@ -54,9 +66,8 @@ public final class VirtualCraftingProvider implements ICraftingProvider {
             PerformanceMetrics.pushRejected();
             return false;
         }
-        PatternRoute route = routes.get(virtual);
-        if (route == null || !buffer.canAccept(route.binding.bindingId(),
-                route.recipe.fingerprint().stableKey(), linker.getOperationOptions().allowsParallelQueue())) {
+        PatternRoute requested = routes.get(virtual);
+        if (requested == null) {
             PerformanceMetrics.pushRejected();
             return false;
         }
@@ -65,40 +76,94 @@ public final class VirtualCraftingProvider implements ICraftingProvider {
             PerformanceMetrics.pushRejected();
             return false;
         }
-
-        if (!routeStillValid(route)) {
-            refresh();
+        PatternRoute route = leastLoadedAccepting(requested);
+        if (route == null) {
             PerformanceMetrics.pushRejected();
             return false;
         }
-        if (linker.getOperationOptions().blocking()) {
-            var targetLevel = ((ServerLevel) linker.getLevel()).getServer().getLevel(route.binding.target().dimension());
-            var adapter = MachineAdapterRegistry.byId(ResourceLocation.tryParse(route.binding.adapterId()));
-            if (targetLevel == null || adapter.isEmpty()
-                    || adapter.get().isInputBlocked(targetLevel, route.binding)) {
-                PerformanceMetrics.pushRejected();
-                return false;
-            }
-        }
-        buffer.enqueue(
-                route.binding,
-                route.recipe.fingerprint().stableKey(),
-                route.recipe,
-                inputs,
-                route.recipe.output(),
-                route.recipe.processingTicks(), linker.getOperationOptions().allowsParallelQueue());
+        route.enqueue(buffer, inputs, linker.getOperationOptions().allowsParallelQueue());
         linker.saveChanges();
         PerformanceMetrics.pushAccepted();
         return true;
     }
 
+    /**
+     * Load balancing: AE2 pushes a craft to one machine's pattern, but every bound machine with the
+     * same recipe can run it. The craft goes to the least loaded of them that can take it now (ties
+     * keep the requested machine), so N factories share one big request instead of one doing all.
+     */
+    private PatternRoute leastLoadedAccepting(PatternRoute requested) {
+        List<PatternRoute> group = siblings.getOrDefault(requested.stableKey(), List.of(requested));
+        List<PatternRoute> candidates = new ArrayList<>(group.size());
+        candidates.add(requested);
+        for (PatternRoute sibling : group) {
+            if (sibling != requested) {
+                candidates.add(sibling);
+            }
+        }
+        if (candidates.size() > 1) {
+            candidates.sort(java.util.Comparator.comparingInt(candidate -> buffer.load(candidate.binding.bindingId())));
+        }
+        boolean parallel = linker.getOperationOptions().allowsParallelQueue();
+        boolean stale = false;
+        for (PatternRoute candidate : candidates) {
+            if (!buffer.canAccept(candidate.binding.bindingId(), candidate.stableKey(), parallel)) {
+                continue;
+            }
+            if (!routeStillValid(candidate)) {
+                stale = true;
+                continue;
+            }
+            if (linker.getOperationOptions().blocking()) {
+                var targetLevel = ((ServerLevel) linker.getLevel()).getServer().getLevel(candidate.binding.target().dimension());
+                var adapter = MachineAdapterRegistry.byId(ResourceLocation.tryParse(candidate.binding.adapterId()));
+                if (targetLevel == null || adapter.isEmpty()
+                        || adapter.get().isInputBlocked(targetLevel, candidate.binding)) {
+                    continue;
+                }
+            }
+            if (stale) {
+                refresh();
+            }
+            return candidate;
+        }
+        if (stale) {
+            refresh();
+        }
+        return null;
+    }
+
     @Override
     public boolean isBusy() {
-        if (routes.isEmpty()) {
+        Map<java.util.UUID, Set<String>> routeKeys = routeKeysByBinding;
+        if (routeKeys.isEmpty()) {
             return true;
         }
-        return routes.values().stream().allMatch(route -> !buffer.canAccept(route.binding.bindingId(),
-                route.recipe.fingerprint().stableKey(), linker.getOperationOptions().allowsParallelQueue()));
+        // AE2 and batch mods poll this many times per tick: recompute only when the answer may change.
+        boolean parallel = linker.getOperationOptions().allowsParallelQueue();
+        int workVersion = buffer.workVersion();
+        BusySnapshot cached = busySnapshot;
+        if (cached != null && cached.routeKeys == routeKeys
+                && cached.workVersion == workVersion && cached.parallel == parallel) {
+            return cached.busy;
+        }
+        // Same as "no route can accept": one O(1) check per machine over its routes' keys.
+        boolean busy = true;
+        for (var entry : routeKeys.entrySet()) {
+            if (buffer.canAcceptAny(entry.getKey(), entry.getValue(), parallel)) {
+                busy = false;
+                break;
+            }
+        }
+        // Only the server thread, which owns buffer and routes, publishes; other callers just compute.
+        if (linker.getLevel() instanceof ServerLevel serverLevel && serverLevel.getServer().isSameThread()) {
+            busySnapshot = new BusySnapshot(routeKeys, workVersion, parallel, busy);
+        }
+        return busy;
+    }
+
+    private record BusySnapshot(
+            Map<java.util.UUID, Set<String>> routeKeys, int workVersion, boolean parallel, boolean busy) {
     }
 
     public long catalogGeneration() {
@@ -170,17 +235,18 @@ public final class VirtualCraftingProvider implements ICraftingProvider {
             for (RecipeSnapshot recipe : catalog.recipes()) {
                 BindingPatternKey patternKey = new BindingPatternKey(binding.bindingId(), recipe.fingerprint());
                 AggregateRecipe aggregateRecipe = AggregateRecipe.from(recipe);
+                PatternRoute route = new PatternRoute(binding, recipe);
                 IPatternDetails processed = AggregatePatternExpander.expandRecipe(
                         aggregateRecipe,
                         options,
                         linkerLevel,
-                        "linker:" + binding.bindingId() + ":" + recipe.fingerprint().stableKey());
+                        "linker:" + binding.bindingId() + ":" + route.stableKey());
                 if (processed == null) {
                     continue;
                 }
                 VirtualPatternDetails details = new VirtualPatternDetails(
                         patternKey, processed);
-                rebuilt.put(details, new PatternRoute(binding, recipe));
+                rebuilt.put(details, route);
             }
         }
         commit(rebuilt);
@@ -191,6 +257,20 @@ public final class VirtualCraftingProvider implements ICraftingProvider {
         Set<BindingPatternKey> oldKeys = routes.keySet().stream().map(VirtualPatternDetails::key).collect(java.util.stream.Collectors.toSet());
         Set<BindingPatternKey> newKeys = rebuilt.keySet().stream().map(VirtualPatternDetails::key).collect(java.util.stream.Collectors.toSet());
         routes = Map.copyOf(rebuilt);
+        Map<String, List<PatternRoute>> grouped = new java.util.HashMap<>();
+        for (PatternRoute route : rebuilt.values()) {
+            grouped.computeIfAbsent(route.stableKey(), ignored -> new ArrayList<>()).add(route);
+        }
+        grouped.replaceAll((key, list) -> List.copyOf(list));
+        siblings = Map.copyOf(grouped);
+        Map<java.util.UUID, Set<String>> keysByBinding = new java.util.HashMap<>();
+        for (PatternRoute route : rebuilt.values()) {
+            keysByBinding.computeIfAbsent(route.binding.bindingId(), ignored -> new java.util.HashSet<>())
+                    .add(route.stableKey());
+        }
+        keysByBinding.replaceAll((key, set) -> Set.copyOf(set));
+        // A new map identity invalidates any cached busy answer of the previous route set.
+        routeKeysByBinding = Map.copyOf(keysByBinding);
         patterns = List.copyOf(new ArrayList<>(rebuilt.keySet()));
         catalogGeneration = RecipeIndexService.generation();
         int diffSize = com.google.common.collect.Sets.symmetricDifference(oldKeys, newKeys).size();
@@ -252,6 +332,7 @@ public final class VirtualCraftingProvider implements ICraftingProvider {
             }
             long required = -1;
             for (var possible : expected[index].getPossibleInputs()) {
+                if (possible == null) continue;
                 if (possible.what().equals(key)
                         || (expected[index] instanceof io.github.langqi99.aeallpattern.aggregate.IgnoreInputNbtInput
                             && possible.what() instanceof AEItemKey template && template.getItem() == key.getItem())) {
@@ -265,9 +346,6 @@ public final class VirtualCraftingProvider implements ICraftingProvider {
             result.add(key.toStack((int) amount));
         }
         return List.copyOf(result);
-    }
-
-    private record PatternRoute(BindingRecord binding, RecipeSnapshot recipe) {
     }
 
     /**
@@ -317,15 +395,16 @@ public final class VirtualCraftingProvider implements ICraftingProvider {
                     BindingPatternKey patternKey =
                             new BindingPatternKey(binding.bindingId(), recipe.fingerprint());
                     AggregateRecipe aggregateRecipe = AggregateRecipe.from(recipe);
+                    PatternRoute route = new PatternRoute(binding, recipe);
                     IPatternDetails processed = AggregatePatternExpander.expandRecipe(
                             aggregateRecipe,
                             options,
                             linkerLevel,
-                            "linker:" + binding.bindingId() + ":" + recipe.fingerprint().stableKey());
+                            "linker:" + binding.bindingId() + ":" + route.stableKey());
                     if (processed != null) {
                         rebuilt.put(
                                 new VirtualPatternDetails(patternKey, processed),
-                                new PatternRoute(binding, recipe));
+                                route);
                     }
                     if (steps >= MAX_STEPS_PER_TICK || System.nanoTime() >= deadline) {
                         if (recipeCursor >= currentCatalog.size()) {

@@ -1,5 +1,7 @@
 package io.github.langqi99.aeallpattern.aggregate;
 
+import io.github.langqi99.aeallpattern.aggregate.filter.RecipeFilterOptions;
+import io.github.langqi99.aeallpattern.aggregate.filter.RecipeSetFilterResult;
 import io.github.langqi99.aeallpattern.registry.ModDataComponents;
 import io.github.langqi99.aeallpattern.registry.ModItems;
 import io.github.langqi99.aeallpattern.registry.ModMenus;
@@ -31,9 +33,18 @@ public final class AggregatePatternConfigMenu extends AbstractContainerMenu {
     public static final int TOGGLE_SWAP_FIRST_AND_LAST_INPUTS = 11;
     public static final int TOGGLE_SKIP_DURABILITY_CONSUMING_RECIPES = 12;
     public static final int TOGGLE_IGNORE_INPUT_COMPONENTS = 13;
+    public static final int CYCLE_REVERSIBLE_RECIPES = 14;
+    public static final int TOGGLE_MERGE_DUPLICATE_RECIPES = 15;
+    public static final int TOGGLE_SKIP_HIDDEN_RECIPES = 16;
+    private static final int LAST_OPTION_BUTTON = TOGGLE_SKIP_HIDDEN_RECIPES;
+    private static final int OPTION_FLAG_MASK = (1 << AggregatePatternOptions.FLAG_BITS) - 1;
     public static final int TOGGLE_LINKER_BLOCKING = 100;
     public static final int TOGGLE_LINKER_SMART_BATCHING = 101;
     public static final int TOGGLE_LINKER_AUTO_RETURN = 102;
+    public static final int INCREASE_LINKER_BATCH_LIMIT = 103;
+    public static final int DECREASE_LINKER_BATCH_LIMIT = 104;
+    public static final int INCREASE_LINKER_DISPATCH_INTERVAL = 105;
+    public static final int DECREASE_LINKER_DISPATCH_INTERVAL = 106;
 
     private final Inventory inventory;
     @Nullable
@@ -42,6 +53,11 @@ public final class AggregatePatternConfigMenu extends AbstractContainerMenu {
     private final BlockPos linkerPos;
     private int optionFlags;
     private int operationFlags;
+    private int dispatchSettings;
+    private final RecipeFilterCounters filterCounters = new RecipeFilterCounters();
+    /** A completion callback is registered for the filter analysis; avoids stacking callbacks. */
+    private boolean filterRefreshPending;
+    private boolean closed;
 
     public AggregatePatternConfigMenu(int id, Inventory inventory, RegistryFriendlyByteBuf data) {
         this(id, inventory, readTarget(data));
@@ -62,15 +78,17 @@ public final class AggregatePatternConfigMenu extends AbstractContainerMenu {
         this.linkerPos = target.linkerPos;
         optionFlags = currentOptions().flags();
         operationFlags = currentOperations().flags();
+        dispatchSettings = currentDispatchSettings().pack();
         addDataSlot(new DataSlot() {
             @Override
             public int get() {
-                return inventory.player.level().isClientSide() ? optionFlags : currentOptions().flags();
+                return IntDataSlots.low(
+                        inventory.player.level().isClientSide() ? optionFlags : currentOptions().flags());
             }
 
             @Override
             public void set(int value) {
-                optionFlags = value & 16383;
+                optionFlags = IntDataSlots.join(value, IntDataSlots.high(optionFlags)) & OPTION_FLAG_MASK;
             }
         });
         addDataSlot(new DataSlot() {
@@ -81,6 +99,70 @@ public final class AggregatePatternConfigMenu extends AbstractContainerMenu {
             @Override
             public void set(int value) { operationFlags = value & 7; }
         });
+        addDataSlot(new DataSlot() {
+            @Override
+            public int get() {
+                return inventory.player.level().isClientSide() ? dispatchSettings : currentDispatchSettings().pack();
+            }
+            @Override
+            public void set(int value) { dispatchSettings = value; }
+        });
+        // Upper half of the option flags; values travel as shorts, so one slot cannot hold all bits.
+        addDataSlot(new DataSlot() {
+            @Override
+            public int get() {
+                return IntDataSlots.high(
+                        inventory.player.level().isClientSide() ? optionFlags : currentOptions().flags());
+            }
+
+            @Override
+            public void set(int value) {
+                optionFlags = IntDataSlots.join(IntDataSlots.low(optionFlags), value) & OPTION_FLAG_MASK;
+            }
+        });
+        filterCounters.slots().forEach(this::addDataSlot);
+        refreshFilterCounters();
+    }
+
+    public RecipeFilterCounters filterCounters() {
+        return filterCounters;
+    }
+
+    /**
+     * Server side: recomputes the synced counters without blocking; a Linker has no recipe set
+     * filters, so they stay 0. While the analysis is not ready the previous values stay and the
+     * counters refresh once the scheduled expansion completes.
+     */
+    private void refreshFilterCounters() {
+        if (inventory.player.level().isClientSide()) {
+            return;
+        }
+        ItemStack stack = stack();
+        if (linkerPos != null || !isConfigurable(stack)) {
+            filterCounters.update(RecipeSetFilterResult.EMPTY);
+            return;
+        }
+        RecipeSetFilterResult result = AggregatePatternExpander.cachedFilterResult(
+                stack, inventory.player.level(), filterRefreshPending ? null : this::onFilterReady);
+        if (result == null) {
+            filterRefreshPending = true;
+        } else {
+            filterCounters.update(result);
+        }
+    }
+
+    /** Completion callback of the scheduled expansion; data slots sync on the next broadcast. */
+    private void onFilterReady() {
+        filterRefreshPending = false;
+        if (!closed) {
+            refreshFilterCounters();
+        }
+    }
+
+    @Override
+    public void removed(@NotNull Player player) {
+        super.removed(player);
+        closed = true;
     }
 
     public AggregatePatternOptions getOptions() {
@@ -89,6 +171,16 @@ public final class AggregatePatternConfigMenu extends AbstractContainerMenu {
 
     public io.github.langqi99.aeallpattern.linker.LinkerOperationOptions getOperationOptions() {
         return io.github.langqi99.aeallpattern.linker.LinkerOperationOptions.fromFlags(operationFlags);
+    }
+
+    public io.github.langqi99.aeallpattern.linker.LinkerDispatchSettings getDispatchSettings() {
+        return io.github.langqi99.aeallpattern.linker.LinkerDispatchSettings.unpack(dispatchSettings);
+    }
+
+    private io.github.langqi99.aeallpattern.linker.LinkerDispatchSettings currentDispatchSettings() {
+        if (linkerPos != null && inventory.player.level().getBlockEntity(linkerPos)
+                instanceof PatternLinkerBlockEntity linker) return linker.getDispatchSettings();
+        return io.github.langqi99.aeallpattern.linker.LinkerDispatchSettings.DEFAULT;
     }
 
     private io.github.langqi99.aeallpattern.linker.LinkerOperationOptions currentOperations() {
@@ -122,16 +214,33 @@ public final class AggregatePatternConfigMenu extends AbstractContainerMenu {
             broadcastChanges();
             return true;
         }
-        if (id < TOGGLE_SPLIT_SAME_ITEMS || id > TOGGLE_IGNORE_INPUT_COMPONENTS) {
+        if (id >= INCREASE_LINKER_BATCH_LIMIT && id <= DECREASE_LINKER_DISPATCH_INTERVAL) {
+            if (linkerPos == null) return false;
+            if (player.level().isClientSide()) {
+                dispatchSettings = stepDispatch(getDispatchSettings(), id).pack();
+                return true;
+            }
+            PatternLinkerBlockEntity linker = linker(player);
+            if (linker == null) return false;
+            var updated = stepDispatch(linker.getDispatchSettings(), id);
+            dispatchSettings = updated.pack();
+            linker.setDispatchSettings(updated);
+            broadcastChanges();
+            return true;
+        }
+        if (id < TOGGLE_SPLIT_SAME_ITEMS || id > LAST_OPTION_BUTTON) {
+            return false;
+        }
+        // Recipe set filters only exist on aggregate patterns, not on a Linker's pattern options.
+        if (id >= CYCLE_REVERSIBLE_RECIPES && linkerPos != null) {
             return false;
         }
         ItemStack stack = stack();
         if (linkerPos == null && !isConfigurable(stack)) {
             return false;
         }
-        int mask = 1 << id;
         if (player.level().isClientSide()) {
-            optionFlags ^= mask;
+            optionFlags = applyOptionButton(AggregatePatternOptions.fromFlags(optionFlags), id).flags();
             return true;
         }
         if (linkerPos != null) {
@@ -139,15 +248,35 @@ public final class AggregatePatternConfigMenu extends AbstractContainerMenu {
             if (linker == null) {
                 return false;
             }
-            optionFlags = linker.getPatternOptions().flags() ^ mask;
-            linker.setPatternOptions(AggregatePatternOptions.fromFlags(optionFlags));
+            AggregatePatternOptions updated = applyOptionButton(linker.getPatternOptions(), id);
+            optionFlags = updated.flags();
+            linker.setPatternOptions(updated);
         } else {
-            optionFlags = options(stack).flags() ^ mask;
-            stack.set(ModDataComponents.AGGREGATE_PATTERN_OPTIONS.get(), AggregatePatternOptions.fromFlags(optionFlags));
+            AggregatePatternOptions updated = applyOptionButton(options(stack), id);
+            optionFlags = updated.flags();
+            stack.set(ModDataComponents.AGGREGATE_PATTERN_OPTIONS.get(), updated);
             player.getInventory().setChanged();
+            refreshFilterCounters();
         }
         broadcastChanges();
         return true;
+    }
+
+    /**
+     * Applies one option button (shared with the selection menu): ids 0-13 and 15-16 flip a boolean,
+     * id 14 steps the reversible recipe mode.
+     */
+    public static AggregatePatternOptions applyOptionButton(AggregatePatternOptions current, int id) {
+        RecipeFilterOptions filters = current.recipeFilters();
+        return switch (id) {
+            case CYCLE_REVERSIBLE_RECIPES -> current.withRecipeFilters(new RecipeFilterOptions(
+                    filters.reversible().next(), filters.mergeDuplicates(), filters.skipHidden()));
+            case TOGGLE_MERGE_DUPLICATE_RECIPES -> current.withRecipeFilters(new RecipeFilterOptions(
+                    filters.reversible(), !filters.mergeDuplicates(), filters.skipHidden()));
+            case TOGGLE_SKIP_HIDDEN_RECIPES -> current.withRecipeFilters(new RecipeFilterOptions(
+                    filters.reversible(), filters.mergeDuplicates(), !filters.skipHidden()));
+            default -> AggregatePatternOptions.fromFlags(current.flags() ^ (1 << id));
+        };
     }
 
     @Override
@@ -197,6 +326,16 @@ public final class AggregatePatternConfigMenu extends AbstractContainerMenu {
         return data.readBoolean()
                 ? new Target(null, data.readBlockPos())
                 : new Target(data.readEnum(InteractionHand.class), null);
+    }
+
+    private static io.github.langqi99.aeallpattern.linker.LinkerDispatchSettings stepDispatch(
+            io.github.langqi99.aeallpattern.linker.LinkerDispatchSettings settings, int id) {
+        return switch (id) {
+            case INCREASE_LINKER_BATCH_LIMIT -> settings.stepBatchLimit(true);
+            case DECREASE_LINKER_BATCH_LIMIT -> settings.stepBatchLimit(false);
+            case INCREASE_LINKER_DISPATCH_INTERVAL -> settings.stepDispatchInterval(true);
+            default -> settings.stepDispatchInterval(false);
+        };
     }
 
     private record Target(@Nullable InteractionHand hand, @Nullable BlockPos linkerPos) {

@@ -1,6 +1,9 @@
 package io.github.langqi99.aeallpattern;
 
 import com.mojang.logging.LogUtils;
+import io.github.langqi99.aeallpattern.aggregate.IngredientPreferenceReloader;
+import io.github.langqi99.aeallpattern.config.AeAllPatternClientConfig;
+import io.github.langqi99.aeallpattern.machine.PackagedAutoAggregateCompat;
 import io.github.langqi99.aeallpattern.registry.ModBlockEntities;
 import io.github.langqi99.aeallpattern.registry.ModBlocks;
 import io.github.langqi99.aeallpattern.registry.ModDataComponents;
@@ -21,6 +24,8 @@ import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.ModContainer;
 import net.neoforged.fml.common.Mod;
 import net.neoforged.fml.config.ModConfig;
+import net.neoforged.neoforge.event.server.ServerStartedEvent;
+import net.neoforged.neoforge.event.server.ServerStoppedEvent;
 import org.slf4j.Logger;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.api.distmarker.Dist;
@@ -34,6 +39,9 @@ public final class AeAllPattern {
 
     public AeAllPattern(IEventBus modBus, ModContainer container) {
         container.registerConfig(ModConfig.Type.COMMON, AeAllPatternCommonConfig.SPEC);
+        container.registerConfig(ModConfig.Type.CLIENT, AeAllPatternClientConfig.SPEC);
+        modBus.addListener(IngredientPreferenceReloader::onLoading);
+        modBus.addListener(IngredientPreferenceReloader::onReloading);
         ModBlocks.register(modBus);
         ModBlockEntities.register(modBus);
         ModDataComponents.register(modBus);
@@ -50,9 +58,22 @@ public final class AeAllPattern {
         NeoForge.EVENT_BUS.addListener(AggregateMetadataSyncService::onPlayerLoggedIn);
         NeoForge.EVENT_BUS.addListener(AggregateMetadataSyncService::onPlayerChangedDimension);
         NeoForge.EVENT_BUS.addListener(ModCommands::register);
+        NeoForge.EVENT_BUS.addListener((ServerStartedEvent event) ->
+                io.github.langqi99.aeallpattern.compat.CompatReport.logMissing());
+        NeoForge.EVENT_BUS.addListener((ServerStoppedEvent event) -> {
+            AggregatePatternExpander.clearServerState(event.getServer());
+            AggregateProviderRefreshService.clearServerState(event.getServer());
+            io.github.langqi99.aeallpattern.ae.UniversalAggregatePublication.clearDeferredState();
+            io.github.langqi99.aeallpattern.network.AggregateGenerationService.clearUploads();
+            io.github.langqi99.aeallpattern.linker.LinkerThroughputGovernor.reset();
+        });
         NeoForge.EVENT_BUS.addListener((ServerTickEvent.Post event) -> {
+            PackagedAutoAggregateCompat.tickServer();
             AggregateProviderRefreshService.tickServer(event.getServer());
             AggregatePatternExpander.tickServer(event.getServer());
+            io.github.langqi99.aeallpattern.ae.UniversalAggregatePublication.tickServer();
+            io.github.langqi99.aeallpattern.config.AeAllPatternCommonConfig.tickLinkerThrottle(
+                    event.getServer().getCurrentSmoothedTickTime(), event.getServer().getTickCount());
         });
         if (FMLEnvironment.dist == Dist.CLIENT) {
             modBus.addListener(ClientEvents::registerScreens);

@@ -3,14 +3,17 @@ package io.github.langqi99.aeallpattern.network;
 import io.github.langqi99.aeallpattern.AeAllPattern;
 import io.github.langqi99.aeallpattern.aggregate.AggregatePatternLibrary;
 import io.github.langqi99.aeallpattern.aggregate.AggregateRecipe;
+import io.netty.buffer.Unpooled;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.RegistryAccess;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.resources.ResourceLocation;
+import net.neoforged.neoforge.network.connection.ConnectionType;
 import org.jetbrains.annotations.NotNull;
 
 /** One bounded page of a client JEI scan. No packet can contain the whole catalog. */
@@ -89,5 +92,21 @@ public record GenerateAggregatePayload(
         return new GenerateAggregatePayload(
                 uploadId, pos, catalystId, machineKey, replacementLibraryId,
                 pageIndex, pageCount, total, recipes);
+    }
+
+    /** True when every page encodes; used to send an upload all-or-nothing. */
+    public static boolean encodesAll(
+            List<GenerateAggregatePayload> pages, RegistryAccess registries, ConnectionType connectionType) {
+        for (GenerateAggregatePayload page : pages) {
+            var buffer = new RegistryFriendlyByteBuf(Unpooled.buffer(), registries, connectionType);
+            try {
+                STREAM_CODEC.encode(buffer, page);
+            } catch (RuntimeException error) {
+                return false;
+            } finally {
+                buffer.release();
+            }
+        }
+        return true;
     }
 }

@@ -9,6 +9,7 @@ import appeng.api.storage.MEStorage;
 import appeng.core.definitions.AEBlocks;
 import io.github.langqi99.aeallpattern.AeAllPattern;
 import io.github.langqi99.aeallpattern.aggregate.AggregatePatternConfigMenu;
+import io.github.langqi99.aeallpattern.aggregate.IntDataSlots;
 import io.github.langqi99.aeallpattern.binding.*;
 import io.github.langqi99.aeallpattern.linker.*;
 import io.github.langqi99.aeallpattern.machine.MachineAdapterRegistry;
@@ -19,12 +20,14 @@ import java.util.UUID;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.GlobalPos;
+import net.minecraft.core.component.DataComponents;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.entity.FurnaceBlockEntity;
@@ -78,9 +81,12 @@ public final class LinkerOperationGameTests {
         }
         var expected = new LinkerOperationOptions(true, false, false);
         helper.assertTrue(f.linker.getOperationOptions().equals(expected), "toggles changed wrong bits");
-        menu.setData(0, 16383);
+        // Option flags span two shorts (slots 0 and 3); operations use slot 1.
+        int allOptionFlags = 16383 | (1 << 14) | (1 << 16) | (1 << 17);
+        menu.setData(0, IntDataSlots.low(allOptionFlags));
+        menu.setData(3, IntDataSlots.high(allOptionFlags));
         menu.setData(1, 6);
-        helper.assertTrue(menu.getOptions().flags() == 16383 && menu.getOperationOptions().flags() == 6,
+        helper.assertTrue(menu.getOptions().flags() == allOptionFlags && menu.getOperationOptions().flags() == 6,
                 "network synchronization mixed operation and pattern flags");
         var saved = f.linker.saveWithFullMetadata(helper.getLevel().registryAccess());
         var restored = (PatternLinkerBlockEntity) BlockEntity.loadStatic(f.linker.getBlockPos(),
@@ -90,8 +96,33 @@ public final class LinkerOperationGameTests {
         var legacy = (PatternLinkerBlockEntity) BlockEntity.loadStatic(f.linker.getBlockPos(),
                 f.linker.getBlockState(), saved, helper.getLevel().registryAccess());
         helper.assertTrue(legacy.getOperationOptions().equals(LinkerOperationOptions.DEFAULT), "legacy defaults incorrect");
-        helper.assertFalse(menu.clickMenuButton(player, 103), "unknown button accepted");
-        var stranger = helper.makeMockPlayer(net.minecraft.world.level.GameType.CREATIVE);
+        helper.assertTrue(legacy.getDispatchSettings().equals(LinkerDispatchSettings.DEFAULT),
+                "linker without dispatch tags must keep today's speed");
+
+        // Max/tick 64 -> 32 -> 16, interval 1 -> 2 -> 5; both clamp at their ends.
+        for (int id : new int[]{AggregatePatternConfigMenu.DECREASE_LINKER_BATCH_LIMIT,
+                AggregatePatternConfigMenu.DECREASE_LINKER_BATCH_LIMIT,
+                AggregatePatternConfigMenu.INCREASE_LINKER_BATCH_LIMIT,
+                AggregatePatternConfigMenu.DECREASE_LINKER_BATCH_LIMIT,
+                AggregatePatternConfigMenu.INCREASE_LINKER_DISPATCH_INTERVAL,
+                AggregatePatternConfigMenu.INCREASE_LINKER_DISPATCH_INTERVAL,
+                AggregatePatternConfigMenu.DECREASE_LINKER_DISPATCH_INTERVAL,
+                AggregatePatternConfigMenu.INCREASE_LINKER_DISPATCH_INTERVAL}) {
+            helper.assertTrue(menu.clickMenuButton(player, id), "dispatch setting button rejected");
+        }
+        var dispatch = new LinkerDispatchSettings(16, 5);
+        helper.assertTrue(f.linker.getDispatchSettings().equals(dispatch),
+                "dispatch buttons stepped wrong: " + f.linker.getDispatchSettings());
+        menu.setData(2, dispatch.pack());
+        helper.assertTrue(menu.getDispatchSettings().equals(dispatch), "dispatch settings did not sync");
+        var reloaded = (PatternLinkerBlockEntity) BlockEntity.loadStatic(f.linker.getBlockPos(),
+                f.linker.getBlockState(), f.linker.saveWithFullMetadata(helper.getLevel().registryAccess()),
+                helper.getLevel().registryAccess());
+        helper.assertTrue(reloaded.getDispatchSettings().equals(dispatch), "dispatch settings lost on load");
+        helper.assertTrue(reloaded.getOperationOptions().equals(expected),
+                "dispatch settings disturbed the operation flags");
+        helper.assertFalse(menu.clickMenuButton(player, 107), "unknown button accepted");
+        var stranger = helper.makeMockPlayer(GameType.CREATIVE);
         stranger.setPos(f.linker.getBlockPos().getCenter());
         helper.assertFalse(menu.clickMenuButton(stranger, 100), "non-owner changed settings");
         player.setPos(f.linker.getBlockPos().getCenter().add(100, 0, 0));
@@ -149,12 +180,41 @@ public final class LinkerOperationGameTests {
     }
 
     @GameTest(template = "empty", timeoutTicks = 40)
+    public static void finishedMachineTakesTheNextStepWithoutWaitingForTheTimer(GameTestHelper helper) {
+        var f = setup(helper);
+        f.linker.setOperationOptions(new LinkerOperationOptions(false, false, false));
+        var buffer = new IncomingBuffer();
+        enqueue(buffer, f, 1);
+        buffer.tick(helper.getLevel(), f.linker);
+        helper.assertTrue(f.furnace.getItem(0).getCount() == 1, "craft was not handed to the machine");
+        buffer.tick(helper.getLevel(), f.linker);
+        helper.assertFalse(buffer.canAccept(f.binding.bindingId(), "next_step", true),
+                "machine still holding its input took a different recipe");
+
+        // The machine consumed its input, but the output has not left the machine yet.
+        f.furnace.setItem(0, ItemStack.EMPTY);
+        f.furnace.setItem(2, new ItemStack(Items.IRON_INGOT));
+        buffer.tick(helper.getLevel(), f.linker);
+        helper.assertFalse(buffer.canAccept(f.binding.bindingId(), "next_step", true),
+                "released a craft whose output is still in the machine");
+
+        // Output returned: the craft is done long before its 240-tick timer.
+        f.furnace.setItem(2, ItemStack.EMPTY);
+        buffer.tick(helper.getLevel(), f.linker);
+        helper.assertTrue(buffer.canAccept(f.binding.bindingId(), "next_step", true),
+                "finished machine still waited for the fixed timer");
+        helper.assertFalse(buffer.hasWork(f.binding.bindingId()), "finished craft still counted as work");
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 40)
     public static void parallelQueueIsBoundedAndSurvivesReload(GameTestHelper helper) {
         var f = setup(helper);
         var buffer = new IncomingBuffer();
         enqueue(buffer, f, 64);
         helper.assertFalse(buffer.canAccept(f.binding.bindingId(), "iron", true), "unbounded queue");
-        helper.assertFalse(buffer.canAccept(UUID.randomUUID(), "iron", true), "global limit bypassed");
+        helper.assertTrue(buffer.canAccept(UUID.randomUUID(), "iron", true),
+                "a full machine blocked another machine; the limit is per machine");
         var saved = new net.minecraft.nbt.CompoundTag();
         buffer.save(saved, helper.getLevel().registryAccess());
         var restored = new IncomingBuffer();
@@ -189,6 +249,36 @@ public final class LinkerOperationGameTests {
         helper.assertFalse(adapter.isInputBlocked(helper.getLevel(), f.binding), "Mekanism fuel/output blocked dispatch");
         input.getClass().getMethod("setStack", ItemStack.class).invoke(input, new ItemStack(Items.RAW_IRON));
         helper.assertTrue(adapter.isInputBlocked(helper.getLevel(), f.binding), "Mekanism occupied input was ignored");
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 40)
+    public static void mekanismFactoryInputsSpreadOverProcessSlots(GameTestHelper helper) throws ReflectiveOperationException {
+        var block = net.minecraft.core.registries.BuiltInRegistries.BLOCK.get(
+                ResourceLocation.fromNamespaceAndPath("mekanism", "basic_smelting_factory"));
+        if (block == Blocks.AIR) { helper.succeed(); return; }
+        var f = setup(helper);
+        helper.setBlock(new BlockPos(3, 1, 1), block);
+        var level = helper.getLevel();
+        var target = level.getBlockEntity(f.furnace.getBlockPos());
+        var adapter = MachineAdapterRegistry.find(level, target).orElseThrow();
+        var binding = new BindingRecord(1, UUID.randomUUID(), UUID.randomUUID(),
+                GlobalPos.of(level.dimension(), f.linker.getBlockPos()), GlobalPos.of(level.dimension(), target.getBlockPos()),
+                Direction.NORTH, BlockEntityFingerprint.of(f.linker), BlockEntityFingerprint.of(target),
+                adapter.id().toString(), adapter.schemaVersion(), level.getGameTime(), level.getGameTime());
+        for (int craft = 0; craft < 3; craft++) {
+            helper.assertTrue(adapter.insert(level, binding, new ItemStack(Items.RAW_IRON)), "factory rejected input");
+        }
+        var slots = (List<?>) target.getClass().getMethod("getInventorySlots", Direction.class).invoke(target, new Object[]{null});
+        int used = 0;
+        for (Object slot : slots) {
+            boolean input = false;
+            for (Class<?> type = slot.getClass(); type != null; type = type.getSuperclass()) {
+                input |= type.getSimpleName().equals("InputInventorySlot");
+            }
+            if (input && !(Boolean) slot.getClass().getMethod("isEmpty").invoke(slot)) used++;
+        }
+        helper.assertTrue(used == 3, "factory inputs stacked into " + used + " of 3 process slots");
         helper.succeed();
     }
 
@@ -235,6 +325,45 @@ public final class LinkerOperationGameTests {
     }
 
     @GameTest(template = "empty", timeoutTicks = 80)
+    public static void sameRecipeMachinesShareOneRequest(GameTestHelper helper) {
+        var f = setup(helper);
+        BlockPos secondPos = new BlockPos(3, 1, 3);
+        helper.setBlock(secondPos, Blocks.FURNACE);
+        var level = helper.getLevel();
+        var second = (FurnaceBlockEntity) level.getBlockEntity(helper.absolutePos(secondPos));
+        var adapter = MachineAdapterRegistry.find(level, second).orElseThrow();
+        BindingSavedData.get(level.getServer()).put(new BindingRecord(1, UUID.randomUUID(), UUID.randomUUID(),
+                GlobalPos.of(level.dimension(), f.linker.getBlockPos()), GlobalPos.of(level.dimension(), second.getBlockPos()),
+                Direction.NORTH, BlockEntityFingerprint.of(f.linker), BlockEntityFingerprint.of(second),
+                adapter.id().toString(), adapter.schemaVersion(), level.getGameTime(), level.getGameTime()));
+        helper.runAfterDelay(10, () -> {
+            f.linker.setOperationOptions(new LinkerOperationOptions(false, true, false));
+            var buffer = new IncomingBuffer();
+            var provider = new io.github.langqi99.aeallpattern.ae.VirtualCraftingProvider(f.linker, buffer);
+            provider.refresh();
+            var ironPatterns = provider.getAvailablePatterns().stream().filter(pattern ->
+                    pattern.getInputs().length == 1
+                    && pattern.getInputs()[0].getPossibleInputs()[0].what() instanceof AEItemKey key
+                    && key.getItem() == Items.RAW_IRON).toList();
+            helper.assertTrue(ironPatterns.size() == 2, "expected one raw iron pattern per furnace");
+            var requested = ironPatterns.getFirst();
+            for (int push = 0; push < 4; push++) {
+                KeyCounter counter = new KeyCounter();
+                counter.add(AEItemKey.of(Items.RAW_IRON), 1);
+                helper.assertTrue(provider.pushPattern(requested, new KeyCounter[]{counter}), "push rejected");
+            }
+            buffer.tick(level, f.linker);
+            int first = f.furnace.getItem(0).getCount();
+            int other = second.getItem(0).getCount();
+            helper.assertTrue(first > 0 && other > 0,
+                    "one pattern's crafts were not spread over both furnaces: " + first + "/" + other);
+            helper.assertTrue(buffer.recoverableDrops().stream().mapToInt(ItemStack::getCount).sum() + first + other == 4,
+                    "load balancing lost or duplicated input: " + first + "/" + other + " + " + buffer.recoverableDrops());
+            helper.succeed();
+        });
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 80)
     public static void autoReturnHonorsToggleFullStorageAndOwnedRecovery(GameTestHelper helper) {
         var f = setup(helper);
         helper.runAfterDelay(10, () -> {
@@ -270,5 +399,195 @@ public final class LinkerOperationGameTests {
                     "already-owned recovery stranded when auto-return was disabled");
             helper.succeed();
         });
+    }
+
+    private static BindingRecord bindSecondFurnace(GameTestHelper helper, Fixture f, BlockPos pos) {
+        helper.setBlock(pos, Blocks.FURNACE);
+        var level = helper.getLevel();
+        var furnace = (FurnaceBlockEntity) level.getBlockEntity(helper.absolutePos(pos));
+        var adapter = MachineAdapterRegistry.find(level, furnace).orElseThrow();
+        var binding = new BindingRecord(1, UUID.randomUUID(), UUID.randomUUID(),
+                GlobalPos.of(level.dimension(), f.linker.getBlockPos()), GlobalPos.of(level.dimension(), furnace.getBlockPos()),
+                Direction.NORTH, BlockEntityFingerprint.of(f.linker), BlockEntityFingerprint.of(furnace),
+                adapter.id().toString(), adapter.schemaVersion(), level.getGameTime(), level.getGameTime());
+        BindingSavedData.get(level.getServer()).put(binding);
+        return binding;
+    }
+
+    private static ItemStack named(String name) {
+        ItemStack stack = new ItemStack(Items.RAW_IRON);
+        stack.set(DataComponents.CUSTOM_NAME, Component.literal(name));
+        return stack;
+    }
+
+    /** Queue entries in order: "A" for plain raw iron, otherwise the entry's custom name. */
+    private static List<String> queueLabels(IncomingBuffer buffer) {
+        return buffer.recoverableDrops().stream()
+                .map(stack -> stack.has(DataComponents.CUSTOM_NAME) ? stack.getHoverName().getString() : "A")
+                .toList();
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 40)
+    public static void bufferDispatchKeepsQueueOrder(GameTestHelper helper) {
+        var f = setup(helper);
+        var b = bindSecondFurnace(helper, f, new BlockPos(3, 1, 3));
+        var blockedFurnace = (FurnaceBlockEntity) helper.getLevel().getBlockEntity(helper.absolutePos(new BlockPos(3, 1, 3)));
+        // Raw iron cannot go into a furnace whose input holds cobblestone: every B attempt is refused.
+        blockedFurnace.setItem(0, new ItemStack(Items.COBBLESTONE));
+        var level = helper.getLevel();
+        f.linker.setOperationOptions(LinkerOperationOptions.DEFAULT);
+        var buffer = new IncomingBuffer();
+        ItemStack ingot = new ItemStack(Items.IRON_INGOT);
+        buffer.enqueue(f.binding, "iron", f.recipe, List.of(new ItemStack(Items.RAW_IRON)), ingot, 200, true);
+        buffer.enqueue(b, "iron", f.recipe, List.of(named("B1")), ingot, 200, true);
+        buffer.enqueue(f.binding, "iron", f.recipe, List.of(new ItemStack(Items.RAW_IRON)), ingot, 200, true);
+        buffer.enqueue(b, "iron", f.recipe, List.of(named("B2")), ingot, 200, true);
+        buffer.enqueue(f.binding, "iron", f.recipe, List.of(new ItemStack(Items.RAW_IRON)), ingot, 200, true);
+
+        // Ramp starts at 1: the first A entry goes, B is blocked, later A entries wait for the next round.
+        buffer.tick(level, f.linker);
+        helper.assertTrue(f.furnace.getItem(0).getCount() == 1, "first round dispatched " + f.furnace.getItem(0));
+        helper.assertTrue(queueLabels(buffer).equals(List.of("B1", "A", "B2", "A")),
+                "queue order after first round: " + queueLabels(buffer));
+        // Ramp doubles to 2: both remaining A entries go in one round, removed from the middle and the end.
+        buffer.tick(level, f.linker);
+        helper.assertTrue(f.furnace.getItem(0).getCount() == 3, "second round dispatched " + f.furnace.getItem(0));
+        helper.assertTrue(queueLabels(buffer).equals(List.of("B1", "B2")),
+                "queue order after second round: " + queueLabels(buffer));
+        helper.assertTrue(buffer.load(f.binding.bindingId()) == 3 && buffer.load(b.bindingId()) == 2,
+                "work counters drifted: " + buffer.load(f.binding.bindingId()) + "/" + buffer.load(b.bindingId()));
+
+        // Blocking mode: a machine with an in-flight craft is busy and takes nothing more.
+        f.furnace.setItem(0, ItemStack.EMPTY);
+        var serial = new IncomingBuffer();
+        serial.enqueue(f.binding, "iron", f.recipe, List.of(new ItemStack(Items.RAW_IRON)), ingot, 200, true);
+        serial.enqueue(f.binding, "iron", f.recipe, List.of(new ItemStack(Items.RAW_IRON)), ingot, 200, true);
+        serial.enqueue(b, "iron", f.recipe, List.of(named("B1")), ingot, 200, true);
+        f.linker.setOperationOptions(new LinkerOperationOptions(true, true, false));
+        serial.tick(level, f.linker);
+        helper.assertTrue(f.furnace.getItem(0).getCount() == 1 && queueLabels(serial).equals(List.of("A", "B1")),
+                "blocking first round: " + f.furnace.getItem(0) + " " + queueLabels(serial));
+        // Input consumed but output waiting: the craft stays in flight and the input is not blocked,
+        // so only the busy check keeps the second A entry back.
+        f.furnace.setItem(0, ItemStack.EMPTY);
+        f.furnace.setItem(2, new ItemStack(Items.IRON_INGOT));
+        serial.tick(level, f.linker);
+        helper.assertTrue(f.furnace.getItem(0).isEmpty() && queueLabels(serial).equals(List.of("A", "B1")),
+                "busy machine took another craft: " + f.furnace.getItem(0) + " " + queueLabels(serial));
+        f.linker.setOperationOptions(LinkerOperationOptions.DEFAULT);
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 80)
+    public static void isBusyMatchesRouteScan(GameTestHelper helper) {
+        var f = setup(helper);
+        var b = bindSecondFurnace(helper, f, new BlockPos(3, 1, 3));
+        helper.runAfterDelay(10, () -> {
+            var buffer = new IncomingBuffer();
+            var provider = new io.github.langqi99.aeallpattern.ae.VirtualCraftingProvider(f.linker, buffer);
+            helper.assertTrue(provider.isBusy(), "provider without routes reported free");
+            provider.refresh();
+            var patterns = provider.getAvailablePatterns();
+            helper.assertFalse(patterns.isEmpty(), "no patterns published");
+            String keyA = routeKey(patterns, f.binding.bindingId());
+            String keyB = routeKey(patterns, b.bindingId());
+            ItemStack ingot = new ItemStack(Items.IRON_INGOT);
+            java.util.function.Supplier<Boolean> check = () -> {
+                boolean parallel = f.linker.getOperationOptions().allowsParallelQueue();
+                // The pre-cache expression, evaluated over every published route.
+                boolean expected = patterns.stream().allMatch(pattern -> {
+                    var key = ((io.github.langqi99.aeallpattern.ae.VirtualPatternDetails) pattern).key();
+                    return !buffer.canAccept(key.bindingId(), key.recipe().stableKey(), parallel);
+                });
+                boolean actual = provider.isBusy();
+                helper.assertTrue(actual == expected && provider.isBusy() == expected,
+                        "isBusy " + actual + " but route scan says " + expected + " (parallel=" + parallel + ")");
+                return actual;
+            };
+            var parallelOptions = new LinkerOperationOptions(false, true, false);
+            var blockingOptions = new LinkerOperationOptions(true, true, false);
+            f.linker.setOperationOptions(parallelOptions);
+            helper.assertFalse(check.get(), "empty buffer busy");
+            f.linker.setOperationOptions(blockingOptions);
+            helper.assertFalse(check.get(), "empty buffer busy in blocking mode");
+
+            // One same-recipe craft per machine: free in parallel mode, busy in blocking mode.
+            buffer.enqueue(f.binding, keyA, f.recipe, List.of(new ItemStack(Items.RAW_IRON)), ingot, 200, true);
+            check.get();
+            buffer.enqueue(b, keyB, f.recipe, List.of(new ItemStack(Items.RAW_IRON)), ingot, 200, true);
+            helper.assertTrue(check.get(), "both machines working but not busy in blocking mode");
+            f.linker.setOperationOptions(parallelOptions);
+            helper.assertFalse(check.get(), "parallel option change not seen by isBusy");
+
+            // Fill A to the cap; put a foreign recipe on B: every route refuses.
+            for (int i = 1; i < 64; i++) {
+                buffer.enqueue(f.binding, keyA, f.recipe, List.of(new ItemStack(Items.RAW_IRON)), ingot, 200, true);
+            }
+            helper.assertFalse(check.get(), "B still takes its recipe");
+            buffer.removeBinding(b.bindingId());
+            helper.assertFalse(check.get(), "B free again");
+            buffer.enqueue(b, "foreign_recipe", f.recipe, List.of(new ItemStack(Items.RAW_IRON)), ingot, 200, true);
+            helper.assertTrue(check.get(), "full and mixed machines reported free");
+
+            buffer.removeBinding(b.bindingId());
+            helper.assertFalse(check.get(), "removed work still counted");
+            buffer.tick(helper.getLevel(), f.linker);
+            check.get();
+            buffer.clear();
+            helper.assertFalse(check.get(), "cleared buffer busy");
+            var saved = new net.minecraft.nbt.CompoundTag();
+            buffer.enqueue(f.binding, keyA, f.recipe, List.of(new ItemStack(Items.RAW_IRON)), ingot, 200, true);
+            buffer.enqueue(b, "foreign_recipe", f.recipe, List.of(new ItemStack(Items.RAW_IRON)), ingot, 200, true);
+            buffer.save(saved, helper.getLevel().registryAccess());
+            buffer.clear();
+            check.get();
+            buffer.load(saved, helper.getLevel().registryAccess());
+            f.linker.setOperationOptions(blockingOptions);
+            helper.assertTrue(check.get(), "reloaded work not seen by isBusy");
+            f.linker.setOperationOptions(LinkerOperationOptions.DEFAULT);
+            helper.succeed();
+        });
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 80)
+    public static void isBusyFollowsRouteSetChanges(GameTestHelper helper) {
+        var f = setup(helper);
+        helper.runAfterDelay(10, () -> {
+            f.linker.setOperationOptions(new LinkerOperationOptions(false, true, false));
+            var buffer = new IncomingBuffer();
+            var provider = new io.github.langqi99.aeallpattern.ae.VirtualCraftingProvider(f.linker, buffer);
+            provider.refresh();
+            String keyA = routeKey(provider.getAvailablePatterns(), f.binding.bindingId());
+            ItemStack ingot = new ItemStack(Items.IRON_INGOT);
+            for (int i = 0; i < 64; i++) {
+                buffer.enqueue(f.binding, keyA, f.recipe, List.of(new ItemStack(Items.RAW_IRON)), ingot, 200, true);
+            }
+            java.util.function.BooleanSupplier routeScan = () -> provider.getAvailablePatterns().stream().allMatch(pattern -> {
+                var key = ((io.github.langqi99.aeallpattern.ae.VirtualPatternDetails) pattern).key();
+                return !buffer.canAccept(key.bindingId(), key.recipe().stableKey(), true);
+            });
+            // Only machine full: busy, and the answer is cached.
+            helper.assertTrue(provider.isBusy() && provider.isBusy() && routeScan.getAsBoolean(), "full machine not busy");
+            // Bind a free machine: same buffer, new route set, the cached answer must flip.
+            var second = bindSecondFurnace(helper, f, new BlockPos(3, 1, 3));
+            provider.refresh();
+            helper.assertFalse(routeScan.getAsBoolean(), "second machine published no route");
+            helper.assertFalse(provider.isBusy(), "new free machine hidden by cached busy answer");
+            helper.assertFalse(provider.isBusy(), "cached answer after rebind");
+            // Unbind it again: busy again without any buffer change.
+            BindingSavedData.get(helper.getLevel().getServer()).remove(second.bindingId());
+            provider.refresh();
+            helper.assertTrue(routeScan.getAsBoolean() && provider.isBusy(), "unbound machine still counted as free");
+            f.linker.setOperationOptions(LinkerOperationOptions.DEFAULT);
+            helper.succeed();
+        });
+    }
+
+    private static String routeKey(List<appeng.api.crafting.IPatternDetails> patterns, UUID bindingId) {
+        return patterns.stream()
+                .map(pattern -> ((io.github.langqi99.aeallpattern.ae.VirtualPatternDetails) pattern).key())
+                .filter(key -> key.bindingId().equals(bindingId))
+                .map(key -> key.recipe().stableKey())
+                .findFirst().orElseThrow();
     }
 }

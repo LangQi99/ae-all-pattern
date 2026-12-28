@@ -3,11 +3,13 @@ package io.github.langqi99.aeallpattern.mixin.compat.useless;
 import appeng.api.crafting.IPatternDetails;
 import io.github.langqi99.aeallpattern.aggregate.AggregatePatternExpander;
 import io.github.langqi99.aeallpattern.aggregate.AggregatePatternMarkerDetails;
+import io.github.langqi99.aeallpattern.compat.CompatLog;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.List;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.entity.BlockEntity;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Pseudo;
 import org.spongepowered.asm.mixin.Unique;
@@ -23,7 +25,7 @@ public abstract class AdvancedAlloyFurnaceAeManagerMixin {
     private void aeallpattern$expandAggregatePatterns(CallbackInfo callback) {
         try {
             Object owner = aeallpattern$field(this, "owner");
-            Level level = (Level) aeallpattern$invoke(owner, "getLevel");
+            Level level = owner instanceof BlockEntity entity ? entity.getLevel() : null;
             if (level == null || level.isClientSide || !Boolean.TRUE.equals(aeallpattern$invoke(owner, "canPublishPatterns"))) {
                 return;
             }
@@ -45,8 +47,7 @@ public abstract class AdvancedAlloyFurnaceAeManagerMixin {
                 }
             }
         } catch (ReflectiveOperationException | RuntimeException error) {
-            io.github.langqi99.aeallpattern.AeAllPattern.LOGGER.debug(
-                    "Could not expand aggregate patterns for an advanced alloy furnace", error);
+            CompatLog.warnOnce(getClass(), "Could not expand aggregate patterns for an advanced alloy furnace", error);
         }
     }
 

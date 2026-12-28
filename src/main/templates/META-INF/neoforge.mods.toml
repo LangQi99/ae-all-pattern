@@ -20,6 +20,9 @@ Bind a supported machine once and expose its deterministic recipes to AE2 as vir
 [[mixins]]
 config="aeallpattern.mixins.json"
 
+[[mixins]]
+config="aeallpattern.compat.mixins.json"
+
 [[dependencies.${mod_id}]]
 modId="neoforge"
 type="required"

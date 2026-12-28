@@ -67,6 +67,10 @@ public abstract class CraftConfirmMenuMixin implements CraftConfirmRoutingMenu {
     public int aeallpattern$byproductWarningKinds;
 
     @Unique
+    @GuiSync(48)
+    public GenericStack aeallpattern$requestedStack;
+
+    @Unique
     private boolean aeallpattern$policyInitialized;
 
     @Unique
@@ -130,6 +134,7 @@ public abstract class CraftConfirmMenuMixin implements CraftConfirmRoutingMenu {
             CalculationStrategy strategy,
             Operation<Future<ICraftingPlan>> original) {
         aeallpattern$hasRequest = true;
+        aeallpattern$requestedStack = new GenericStack(what, requestedAmount);
         CalculationStrategy effectiveStrategy = aeallpattern$replanning
                 ? CalculationStrategy.REPORT_MISSING_ITEMS : strategy;
         if (!aeallpattern$routingAvailable) {
@@ -198,6 +203,11 @@ public abstract class CraftConfirmMenuMixin implements CraftConfirmRoutingMenu {
     @Override
     public int aeallpattern$getByproductWarningKinds() {
         return aeallpattern$byproductWarningKinds;
+    }
+
+    @Override
+    public GenericStack aeallpattern$getRequestedStack() {
+        return aeallpattern$requestedStack;
     }
 
     @Unique

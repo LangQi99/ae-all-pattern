@@ -1,10 +1,9 @@
 package io.github.langqi99.aeallpattern.internal.routing.ae2.crafting;
 
+import io.github.langqi99.aeallpattern.util.PossibleInputs;
 import java.util.*;
 import java.util.function.LongFunction;
-
 import org.jetbrains.annotations.Nullable;
-
 import appeng.api.config.Actionable;
 import appeng.api.crafting.IPatternDetails;
 import appeng.api.networking.crafting.ICraftingService;
@@ -19,7 +18,6 @@ import appeng.crafting.CraftingPlan;
 import appeng.crafting.inv.ChildCraftingSimulationState;
 import appeng.crafting.inv.CraftingSimulationState;
 import appeng.me.service.CraftingService;
-
 import io.github.langqi99.aeallpattern.internal.routing.core.planner.BoundedCombinations;
 import io.github.langqi99.aeallpattern.internal.routing.core.planner.AmplifyingCycleCompiler;
 import io.github.langqi99.aeallpattern.internal.routing.core.planner.CraftGraph;
@@ -428,8 +426,9 @@ public final class FastCraftingPlanner {
                         // already encodes this slot's per-craft durability cost (the chain was built
                         // from this slot's own getRemainingKey), so a 2-durability-per-craft recipe
                         // simply produces a chain whose length is the firings a full tool survives.
+                        GenericStack[] usablePossible = PossibleInputs.nonNull(in.getPossibleInputs());
                         long usesPerFiring = Sat.mul(
-                                Math.max(1, in.getPossibleInputs()[0].amount()),
+                                Math.max(1, usablePossible.length == 0 ? 1 : usablePossible[0].amount()),
                                 Math.max(1, in.getMultiplier()));
                         slotOptions.add(List.of(new SlotChoice(List.of(
                                 CraftInput.of(chain.carrier(), usesPerFiring)))));
@@ -566,7 +565,7 @@ public final class FastCraftingPlanner {
                                                       ChildCraftingSimulationState snapshot,
                                                       ICraftingService craftingService,
                                                       Map<AEKey, List<AEKey>> craftableVariantCache) {
-        GenericStack[] possible = in.getPossibleInputs();
+        GenericStack[] possible = PossibleInputs.nonNull(in.getPossibleInputs());
         if (!idOnly) {
             return Arrays.asList(possible);
         }
@@ -619,7 +618,7 @@ public final class FastCraftingPlanner {
             byKey.putIfAbsent(template.what(), template);
         }
         for (GenericStack possible : in.getPossibleInputs()) {
-            if (!(possible.what() instanceof AEItemKey template)
+            if (possible == null || !(possible.what() instanceof AEItemKey template)
                     || !conservativeDurabilityItems.contains(template.getItem())) {
                 continue;
             }
@@ -707,7 +706,7 @@ public final class FastCraftingPlanner {
                                                Set<AEKey> itemUnitKeys,
                                                Set<Item> conservativeDurabilityItems,
                                                @Nullable ReservedStockCraftingRequester reservedStock) {
-        GenericStack[] possible = in.getPossibleInputs();
+        GenericStack[] possible = PossibleInputs.nonNull(in.getPossibleInputs());
         if (possible.length == 0 || !(possible[0].what() instanceof AEItemKey template)) {
             return ChainLookup.NONE;
         }
@@ -1177,7 +1176,7 @@ public final class FastCraftingPlanner {
         for (var sourceEntry : sourceFirings.entrySet()) {
             long times = sourceEntry.getValue();
             for (IPatternDetails.IInput slot : sourceEntry.getKey().getInputs()) {
-                GenericStack[] possible = slot.getPossibleInputs();
+                GenericStack[] possible = PossibleInputs.nonNull(slot.getPossibleInputs());
                 if (possible.length <= 1) continue;
                 long remainingUnits = Sat.mul(times, Math.max(1, slot.getMultiplier()));
                 for (GenericStack option : possible) {
@@ -1272,6 +1271,7 @@ public final class FastCraftingPlanner {
             for (IPatternDetails.IInput slot : source.getInputs()) {
                 Set<AEKey> present = new HashSet<>();
                 for (GenericStack possible : slot.getPossibleInputs()) {
+                    if (possible == null) continue;
                     if (plan.grossDemand().containsKey(possible.what())) {
                         present.add(possible.what());
                     }

@@ -15,7 +15,10 @@ public final class ShortMissingButton extends IconButton {
 
     @Override
     protected Icon getIcon() {
-        return AeAllPatternClientConfig.shortMissingMessage() ? Icon.BLACKLIST : Icon.WHITELIST;
+        // AE2 for 1.21.1 no longer draws WHITELIST and BLACKLIST.
+        return AeAllPatternClientConfig.shortMissingMessage()
+                ? Icon.STORAGE_FILTER_EXTRACTABLE_NONE
+                : Icon.STORAGE_FILTER_EXTRACTABLE_ONLY;
     }
 
     @Override

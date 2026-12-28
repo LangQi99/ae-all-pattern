@@ -13,7 +13,7 @@ For NeoForge this release brings everything that 0.2.9 to 0.2.12 added on 1.20.1
 - Three optional recipe set rules per pattern (all off by default): "Reversible recipes" (Off / Keep compressing / Drop both, also for recipes that accept several block variants), "Merge duplicate recipes" and "Skip recipes with hidden items" (JEI scans only). Pattern Linker and packaged-machine bindings do not apply them yet (LangQi99/ae-all-pattern#40, LangQi99/ae-all-pattern#39).
 - Large patterns with such a rule expand in the background after `/reload` or a restart instead of stalling the server; they cannot be ordered for a moment.
 - New button to the left of AE's crafting confirmation: when an order cannot be crafted, it shows one sentence instead of the list of missing ingredients. It is off by default and every player sets it for themselves (`craftConfirm.shortMissingMessage` in `aeallpattern-client.toml`).
-- ExtendedAE Plus Smart Doubling can group aggregate crafts into a single batch when all providers holding the pattern allow it.
+- ExtendedAE Plus (1.5.5 and newer) Smart Doubling can group aggregate crafts into a single batch when all providers holding the pattern allow it.
 - Aggregate patterns now publish through a universal fallback for unknown pattern providers (`universalProviderFallback`), are accepted by MEGA pattern providers, and work with ExtendedAE Plus super assembler matrices. Compatibility failures are logged once and listed by `/aeallpattern status`.
 - mae2 and ExtendedAE Plus keep syncing their pattern lists.
 - Mekanism: the Linker now binds the Combiner, the Precision Sawmill and their factories, and accepts Mekanism Extras factories for every supported operation.

@@ -873,7 +873,8 @@ public final class AggregatePatternSelectionScreen extends AbstractContainerScre
     private void renderMainTabs(GuiGraphics graphics, int mouseX, int mouseY) {
         renderMainTab(graphics, MainTab.SETTINGS.ordinal(), Icon.COG, mainTab == MainTab.SETTINGS, mouseX, mouseY);
         renderMainTab(graphics, MainTab.RECIPES.ordinal(), Icon.PATTERN_ACCESS_SHOW, recipesTab(), mouseX, mouseY);
-        renderMainTab(graphics, MainTab.RULES.ordinal(), Icon.BLACKLIST, mainTab == MainTab.RULES, mouseX, mouseY);
+        renderMainTab(graphics, MainTab.RULES.ordinal(), Icon.STORAGE_FILTER_EXTRACTABLE_ONLY,
+                mainTab == MainTab.RULES, mouseX, mouseY);
     }
 
     private void renderMainTab(

@@ -1,18 +1,23 @@
 package io.github.langqi99.aeallpattern.compat;
 
+import appeng.api.config.Setting;
+import appeng.api.config.YesNo;
 import appeng.api.crafting.IPatternDetails;
 import appeng.api.networking.IGrid;
 import appeng.api.networking.crafting.ICraftingProvider;
+import appeng.api.util.IConfigManager;
 import appeng.crafting.pattern.AEProcessingPattern;
+import appeng.helpers.patternprovider.PatternProviderLogic;
 import appeng.me.service.CraftingService;
 import io.github.langqi99.aeallpattern.AeAllPattern;
 import io.github.langqi99.aeallpattern.aggregate.AggregatePatternDetails;
 import io.github.langqi99.aeallpattern.aggregate.ScaledAggregatePatternDetails;
-import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.BooleanSupplier;
+import java.util.function.IntSupplier;
 
 /**
  * ExtendedAE Plus Smart Doubling for aggregate children.
@@ -23,44 +28,40 @@ import java.util.Set;
  * setting. Instead, when the crafting plan is built, the setting is read from the providers that
  * actually hold the pattern and the crafts are split the way EAP splits its own patterns (same
  * provider limit, config limit and round-robin rules). EAP is reached through reflection, so it
- * stays optional.</p>
+ * stays optional. The names below exist since EAP 1.5.5; older versions simply plan 1x crafts.</p>
  */
 public final class AggregateSmartDoubling {
     private static final Set<String> SUPPORTED_PROVIDERS = Set.of(
             "appeng.helpers.patternprovider.PatternProviderLogic",
             "net.pedroksl.advanced_ae.common.logic.AdvPatternProviderLogic");
-    private static final Method GET_DOUBLING;
+    private static final Setting<YesNo> SMART_DOUBLING;
     private static final Method GET_LIMIT;
     private static final Method COMPUTED_MUL;
-    private static final Field CONFIG_INSTANCE;
-    private static final Field CONFIG_MAX_MULTIPLIER;
-    private static final Field CONFIG_ROUND_ROBIN;
+    private static final IntSupplier CONFIG_MAX_MULTIPLIER;
+    private static final BooleanSupplier CONFIG_ROUND_ROBIN;
     private static boolean failureLogged;
 
     static {
-        Method getDoubling = null;
+        Setting<YesNo> smartDoubling = null;
         Method getLimit = null;
         Method computedMul = null;
-        Field instance = null;
-        Field maxMultiplier = null;
-        Field roundRobin = null;
+        IntSupplier maxMultiplier = null;
+        BooleanSupplier roundRobin = null;
         try {
             Class<?> holder = Class.forName("com.extendedae_plus.api.smartDoubling.ISmartDoublingHolder");
             Class<?> scaler = Class.forName("com.extendedae_plus.util.smartDoubling.PatternScaler");
-            getDoubling = holder.getMethod("eap$getSmartDoubling");
             getLimit = holder.getMethod("eap$getProviderSmartDoublingLimit");
-            computedMul = scaler.getMethod("getComputedMul", AEProcessingPattern.class, int.class);
-            Class<?> config = Class.forName("com.extendedae_plus.config.ModConfig");
-            instance = config.getField("INSTANCE");
-            maxMultiplier = config.getField("smartScalingMaxMultiplier");
-            roundRobin = config.getField("providerRoundRobinEnable");
-        } catch (ClassNotFoundException | NoSuchMethodException | NoSuchFieldException | LinkageError absent) {
-            getDoubling = null;
+            computedMul = scaler.getMethod("getComputedMul", IPatternDetails.class, int.class);
+            Class<?> config = Class.forName("com.extendedae_plus.config.ModConfigs");
+            maxMultiplier = (IntSupplier) config.getField("SMART_SCALING_MAX_MULTIPLIER").get(null);
+            roundRobin = (BooleanSupplier) config.getField("PROVIDER_ROUND_ROBIN_ENABLE").get(null);
+            smartDoubling = smartDoublingSetting();
+        } catch (ReflectiveOperationException | ClassCastException | LinkageError absent) {
+            // Without the setting, split() leaves every plan alone.
         }
-        GET_DOUBLING = getDoubling;
+        SMART_DOUBLING = smartDoubling;
         GET_LIMIT = getLimit;
         COMPUTED_MUL = computedMul;
-        CONFIG_INSTANCE = instance;
         CONFIG_MAX_MULTIPLIER = maxMultiplier;
         CONFIG_ROUND_ROBIN = roundRobin;
     }
@@ -68,9 +69,15 @@ public final class AggregateSmartDoubling {
     private AggregateSmartDoubling() {
     }
 
+    @SuppressWarnings("unchecked")
+    private static Setting<YesNo> smartDoublingSetting() throws ReflectiveOperationException {
+        return (Setting<YesNo>) Class.forName("com.extendedae_plus.api.config.EAPSettings")
+                .getField("SMART_DOUBLING").get(null);
+    }
+
     /** Returns {@code crafts} with Smart Doubling applied to every aggregate child that allows it. */
     public static Map<IPatternDetails, Long> split(Map<IPatternDetails, Long> crafts, IGrid grid) {
-        if (GET_DOUBLING == null || grid == null
+        if (SMART_DOUBLING == null || grid == null
                 || !(grid.getCraftingService() instanceof CraftingService service)) {
             return crafts;
         }
@@ -133,8 +140,8 @@ public final class AggregateSmartDoubling {
         int limit = 0;
         for (ICraftingProvider provider : service.getProviders(aggregate)) {
             if (!SUPPORTED_PROVIDERS.contains(provider.getClass().getName())
-                    || !GET_DOUBLING.getDeclaringClass().isInstance(provider)
-                    || !(Boolean) GET_DOUBLING.invoke(provider)) {
+                    || !GET_LIMIT.getDeclaringClass().isInstance(provider)
+                    || !smartDoublingEnabled(provider)) {
                 return null;
             }
             int computed = (Integer) COMPUTED_MUL.invoke(null, processing, (Integer) GET_LIMIT.invoke(provider));
@@ -148,14 +155,22 @@ public final class AggregateSmartDoubling {
         return count == 0 ? null : new int[] {limit, count};
     }
 
+    /** The button in the provider screen; Advanced AE's provider logic is a copy without a common type. */
+    private static boolean smartDoublingEnabled(ICraftingProvider provider) throws ReflectiveOperationException {
+        IConfigManager settings = provider instanceof PatternProviderLogic logic
+                ? logic.getConfigManager()
+                : (IConfigManager) provider.getClass().getMethod("getConfigManager").invoke(provider);
+        return settings.hasSetting(SMART_DOUBLING) && settings.getSetting(SMART_DOUBLING) == YesNo.YES;
+    }
+
     /** Same rules as EAP's CraftingSimulationStateMixin.buildCraftingPlan. */
     private static void splitCrafts(Map<IPatternDetails, Long> out, AggregatePatternDetails aggregate,
                                     long total, long perCraftLimit, int providerCount) {
         if (perCraftLimit <= 0) {
-            perCraftLimit = configMaxMultiplier();
+            perCraftLimit = CONFIG_MAX_MULTIPLIER.getAsInt();
         }
         if (perCraftLimit <= 0) {
-            if (configRoundRobin()) {
+            if (CONFIG_ROUND_ROBIN.getAsBoolean()) {
                 providerCount = (int) Math.max(1, Math.min(providerCount, total));
                 long base = total / providerCount;
                 long remainder = total % providerCount;
@@ -183,24 +198,6 @@ public final class AggregateSmartDoubling {
     /** A craft of one is the pattern itself, so plans and jobs keep the plain pattern there. */
     private static IPatternDetails scaled(AggregatePatternDetails aggregate, long multiplier) {
         return multiplier == 1 ? aggregate : new ScaledAggregatePatternDetails(aggregate, multiplier);
-    }
-
-    private static long configMaxMultiplier() {
-        try {
-            Object config = CONFIG_INSTANCE.get(null);
-            return config == null ? 0 : CONFIG_MAX_MULTIPLIER.getInt(config);
-        } catch (ReflectiveOperationException | RuntimeException error) {
-            return 0;
-        }
-    }
-
-    private static boolean configRoundRobin() {
-        try {
-            Object config = CONFIG_INSTANCE.get(null);
-            return config == null || CONFIG_ROUND_ROBIN.getBoolean(config);
-        } catch (ReflectiveOperationException | RuntimeException error) {
-            return true;
-        }
     }
 
     private static void logFailure(Exception error) {

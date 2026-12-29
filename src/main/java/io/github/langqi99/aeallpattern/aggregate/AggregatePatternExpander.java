@@ -827,7 +827,12 @@ public final class AggregatePatternExpander {
         String value = prefix + ":options=" + options.flags();
         if (!configuredInputs.isEmpty()) {
             // Makes refreshed providers observe datapack/tag membership changes without regenerating the item.
-            value += ":inputs=" + Integer.toUnsignedString(configuredInputs.hashCode(), 16);
+            // Crafting jobs are saved with this id, so it must be the same after a restart.
+            int hash = 1;
+            for (AggregateInputSlot slot : configuredInputs) {
+                hash = 31 * hash + slot.stableHash();
+            }
+            value += ":inputs=" + Integer.toUnsignedString(hash, 16);
         }
         if (value.length() <= 160) {
             return value;

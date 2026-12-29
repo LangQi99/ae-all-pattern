@@ -1,6 +1,7 @@
 package io.github.langqi99.aeallpattern.aggregate;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
@@ -14,7 +15,10 @@ import net.minecraft.nbt.NbtOps;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.item.alchemy.PotionUtils;
+import net.minecraft.world.item.alchemy.Potions;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
@@ -44,6 +48,24 @@ class AggregateInputSlotTest {
                         List.of(new GenericStack(AEItemKey.of(Items.BIRCH_PLANKS), 3)), Optional.empty(), true, true),
                 slot(true).onlyChosen());
         assertEquals(slot(true), slot(true).withViewerCatalyst(true));
+    }
+
+    /** Saved crafting jobs hold this hash, so it must not change with the next start or the next version. */
+    @Test
+    void theStableHashIsTheSameInEveryGame() {
+        var stones = new AggregateInputSlot(List.of(
+                new GenericStack(AEItemKey.of(Items.COBBLESTONE), 2),
+                new GenericStack(AEItemKey.of(Items.ANDESITE), 2)), Optional.empty());
+        assertEquals(0xc5efb62a, stones.stableHash());
+
+        ItemStack potion = PotionUtils.setPotion(new ItemStack(Items.POTION), Potions.HEALING);
+        assertEquals(0x1a61b346, AggregateInputSlot.exact(new GenericStack(AEItemKey.of(potion), 1)).stableHash());
+    }
+
+    @Test
+    void theStableHashSeesTheAmount() {
+        assertNotEquals(AggregateInputSlot.exact(new GenericStack(AEItemKey.of(Items.COBBLESTONE), 1)).stableHash(),
+                AggregateInputSlot.exact(new GenericStack(AEItemKey.of(Items.COBBLESTONE), 2)).stableHash());
     }
 
     @Test

@@ -1,6 +1,7 @@
 package io.github.langqi99.aeallpattern.aggregate;
 
 import appeng.api.stacks.AEItemKey;
+import appeng.api.stacks.AEKey;
 import appeng.api.stacks.GenericStack;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.DataResult;
@@ -140,6 +141,26 @@ public record AggregateInputSlot(
 
     public boolean hasAlternatives() {
         return itemTag.isPresent() || alternatives.size() > 1;
+    }
+
+    /**
+     * Hash of the alternatives and their amounts that may be saved. {@link #hashCode()} may not: it uses
+     * the identity hash of the item objects, which is another one after every start of the game.
+     */
+    int stableHash() {
+        int hash = 1;
+        for (GenericStack stack : alternatives) {
+            hash = 31 * hash + stableHash(stack.what());
+            hash = 31 * hash + Long.hashCode(stack.amount());
+        }
+        return hash;
+    }
+
+    private static int stableHash(AEKey key) {
+        // A tag can list a thousand items, and nearly all of them are plain: no NBT is built for those.
+        return key instanceof AEItemKey item && !item.hasTag()
+                ? key.getId().hashCode()
+                : key.toTagGeneric().hashCode();
     }
 
     /** Splits n units into n slots, each retaining the complete candidate set. */

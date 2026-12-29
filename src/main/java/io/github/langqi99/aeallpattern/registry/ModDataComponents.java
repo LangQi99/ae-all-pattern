@@ -20,6 +20,7 @@ public final class ModDataComponents {
     private static final String ROOT = AeAllPattern.MOD_ID;
     private static final String ANCHOR_SELECTION = "anchor_selection";
     private static final String VIRTUAL_PATTERN_ID = "virtual_pattern_id";
+    private static final String VIRTUAL_PATTERN_MULTIPLIER = "virtual_pattern_multiplier";
     private static final String AGGREGATE_PATTERN = "aggregate_pattern";
     private static final String AGGREGATE_PATTERN_OPTIONS = "aggregate_pattern_options";
     private static final String AGGREGATE_PATTERN_SELECTION = "aggregate_pattern_selection";
@@ -182,6 +183,22 @@ public final class ModDataComponents {
 
     public static void setVirtualPatternId(ItemStack stack, String value) {
         stack.getOrCreateTagElement(ROOT).putString(VIRTUAL_PATTERN_ID, value);
+    }
+
+    /** How many crafts of the pattern one task of a crafting job stands for. */
+    public static long getVirtualPatternMultiplier(ItemStack stack) {
+        CompoundTag root = root(stack);
+        return root != null && root.contains(VIRTUAL_PATTERN_MULTIPLIER, CompoundTag.TAG_LONG)
+                ? root.getLong(VIRTUAL_PATTERN_MULTIPLIER)
+                : 1;
+    }
+
+    public static void setVirtualPatternMultiplier(ItemStack stack, long value) {
+        stack.getOrCreateTagElement(ROOT).putLong(VIRTUAL_PATTERN_MULTIPLIER, value);
+    }
+
+    public static void clearVirtualPatternMultiplier(ItemStack stack) {
+        remove(stack, VIRTUAL_PATTERN_MULTIPLIER);
     }
 
     private static boolean contains(ItemStack stack, String key) {

@@ -26,6 +26,7 @@
     "PigmeePatternProviderBlockEntityMixin",
     "AdvPatternProviderLogicMixin",
     "AdvPatternEncoderMenuMixin",
+    "AdvCraftingCpuLogicMixin",
     "StablePatternProviderLogicMixin",
     "OverloadedProviderPatternCatalogMixin",
     "MegaPatternProviderBlockMixin"

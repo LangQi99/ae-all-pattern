@@ -174,6 +174,7 @@ public final class CoreGameTests {
         Map<String, List<String>> targets = Map.ofEntries(
                 Map.entry("advanced_ae", List.of(
                         "net.pedroksl.advanced_ae.gui.patternencoder.AdvPatternEncoderMenu",
+                        "net.pedroksl.advanced_ae.common.logic.AdvCraftingCPULogic",
                         "net.pedroksl.advanced_ae.common.logic.AdvPatternProviderLogic")),
                 Map.entry("ae2cs", List.of(
                         "io.github.lounode.ae2cs.common.me.logic.IntegratedInterfaceLogic",

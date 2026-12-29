@@ -9,6 +9,7 @@ import io.github.langqi99.aeallpattern.aggregate.rules.AggregatePatternRules;
 import io.github.langqi99.aeallpattern.aggregate.rules.StoredRules;
 import net.minecraft.core.component.DataComponentType;
 import net.minecraft.core.registries.Registries;
+import net.minecraft.nbt.NbtAccounter;
 import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.world.item.ItemStack;
 import net.neoforged.bus.api.IEventBus;
@@ -20,6 +21,12 @@ import org.jetbrains.annotations.Nullable;
 public final class ModDataComponents {
     private static final DeferredRegister.DataComponents COMPONENTS =
             DeferredRegister.createDataComponents(Registries.DATA_COMPONENT_TYPE, AeAllPattern.MOD_ID);
+
+    /**
+     * What reading the rules of one pattern may take. The usual 2 MiB end at about 19,700 recipes
+     * switched off by hand; 0.2.8 allowed more, and a player holding such a pattern could not join.
+     */
+    private static final long MAX_RULES_BYTES = 16L << 20;
 
     public static final DeferredHolder<DataComponentType<?>, DataComponentType<AnchorSelection>> ANCHOR_SELECTION =
             COMPONENTS.registerComponentType("anchor_selection", builder -> builder
@@ -49,7 +56,8 @@ public final class ModDataComponents {
     public static final DeferredHolder<DataComponentType<?>, DataComponentType<StoredRules>>
             AGGREGATE_PATTERN_RULES = COMPONENTS.registerComponentType("aggregate_pattern_rules", builder -> builder
                     .persistent(StoredRules.CODEC)
-                    .networkSynchronized(ByteBufCodecs.fromCodecWithRegistries(StoredRules.CODEC))
+                    .networkSynchronized(ByteBufCodecs.fromCodecWithRegistries(
+                            StoredRules.CODEC, () -> NbtAccounter.create(MAX_RULES_BYTES)))
                     .cacheEncoding());
 
     private ModDataComponents() {

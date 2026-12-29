@@ -2,13 +2,17 @@ package io.github.langqi99.aeallpattern.aggregate;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import appeng.api.stacks.AEItemKey;
 import appeng.api.stacks.GenericStack;
 import io.github.langqi99.aeallpattern.TestMinecraftBootstrap;
+import io.netty.buffer.Unpooled;
 import java.util.List;
 import java.util.Optional;
+import net.minecraft.core.RegistryAccess;
 import net.minecraft.nbt.NbtOps;
+import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.Items;
@@ -48,6 +52,17 @@ class AggregateInputSlotTest {
         // Reading a stack needs the AE2 key registry, which plain JUnit lacks; the written data is enough.
         var saved = AggregateInputSlot.CODEC.encodeStart(NbtOps.INSTANCE, slot(true)).result().orElseThrow();
         assertEquals(AggregateInputSlot.CODEC.encodeStart(NbtOps.INSTANCE, slot(false)).result().orElseThrow(), saved);
+    }
+
+    @Test
+    void aCountInAPacketReservesNoMemory() {
+        var buffer = new RegistryFriendlyByteBuf(Unpooled.buffer(), RegistryAccess.EMPTY);
+        try {
+            buffer.writeVarInt(AggregateInputSlot.MAX_ALTERNATIVES);
+            assertThrows(IndexOutOfBoundsException.class, () -> AggregateInputSlot.STREAM_CODEC.decode(buffer));
+        } finally {
+            buffer.release();
+        }
     }
 
     @Test

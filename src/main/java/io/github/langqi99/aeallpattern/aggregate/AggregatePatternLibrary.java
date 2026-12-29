@@ -1,5 +1,6 @@
 package io.github.langqi99.aeallpattern.aggregate;
 
+import appeng.api.stacks.AEKey;
 import appeng.api.stacks.GenericStack;
 import io.github.langqi99.aeallpattern.AeAllPattern;
 import io.github.langqi99.aeallpattern.aggregate.rules.IngredientChoices;
@@ -11,6 +12,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -18,6 +20,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.stream.Stream;
 import net.minecraft.core.Holder;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.core.registries.Registries;
@@ -129,7 +132,12 @@ public final class AggregatePatternLibrary extends SavedData {
             ResourceLocation catalystId,
             String machineTranslationKey,
             String variant,
-            List<AggregateRecipe> scanned) {
+            List<AggregateRecipe> received) {
+        List<AggregateRecipe> scanned = savableRecipes(received, server.registryAccess());
+        if (scanned.size() < received.size()) {
+            AeAllPattern.LOGGER.warn("Left {} of {} recipes out of the catalog of {}: their stacks cannot be saved",
+                    received.size() - scanned.size(), received.size(), catalystId);
+        }
         // Every readable recipe keeps its id, also when the catalog as a whole cannot be read.
         Entry previous = entries.get(libraryId);
         List<AggregateRecipe> recipes = StableRecipeIds.carryOver(
@@ -150,6 +158,32 @@ public final class AggregatePatternLibrary extends SavedData {
         preferredViews.remove(libraryId);
         setDirty();
         return updated.toRef();
+    }
+
+    /**
+     * A client sends what its recipe viewer shows, and a stack that fits into a packet need not fit into
+     * a save. Saving runs in the server tick: a page with such a stack would stop the server every time.
+     */
+    private static List<AggregateRecipe> savableRecipes(
+            List<AggregateRecipe> recipes, HolderLookup.Provider registries) {
+        Map<AEKey, Boolean> checked = new HashMap<>();
+        return recipes.stream().filter(recipe -> Stream.of(
+                        recipe.inputs().stream(),
+                        recipe.inputSlots().stream().flatMap(slot -> slot.alternatives().stream()),
+                        recipe.outputs().stream())
+                .flatMap(stacks -> stacks)
+                .allMatch(stack -> checked.computeIfAbsent(stack.what(), key -> canBeSaved(key, registries))))
+                .toList();
+    }
+
+    private static boolean canBeSaved(AEKey key, HolderLookup.Provider registries) {
+        try {
+            GenericStack.writeTag(registries, new GenericStack(key, 1));
+            return true;
+        } catch (RuntimeException error) {
+            AeAllPattern.LOGGER.debug("{} cannot be saved", key, error);
+            return false;
+        }
     }
 
     /** The whole catalog; empty unless every recipe can be read. */

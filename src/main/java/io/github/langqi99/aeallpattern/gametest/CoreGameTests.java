@@ -116,6 +116,7 @@ import net.minecraft.world.item.Items;
 import net.minecraft.tags.ItemTags;
 import net.minecraft.world.item.alchemy.PotionContents;
 import net.minecraft.world.item.alchemy.Potions;
+import net.minecraft.world.item.component.CustomData;
 import net.minecraft.world.item.context.UseOnContext;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
@@ -2356,6 +2357,65 @@ public final class CoreGameTests {
         helper.assertValueEqual(entry.batchCount(), 1, "single aggregate was split into multiple items");
         helper.assertValueEqual(entry.totalRecipeCount(), recipes.size(),
                 "single aggregate has the wrong total recipe count");
+        helper.succeed();
+    }
+
+    /**
+     * A recipe viewer can show a stack that fits into a packet but not into a save, like a chest whose
+     * block entity data has no id. Saving runs in the server tick, so such a page would stop the server.
+     */
+    @GameTest(template = "empty", timeoutTicks = 40)
+    public static void aggregateLibraryLeavesOutRecipesThatCannotBeSaved(GameTestHelper helper) {
+        ItemStack chest = new ItemStack(Items.CHEST);
+        chest.set(DataComponents.BLOCK_ENTITY_DATA, CustomData.EMPTY);
+        GenericStack unsavable = Objects.requireNonNull(GenericStack.fromItemStack(chest));
+        AggregateInputSlot barrelOrChest = new AggregateInputSlot(
+                List.of(stack(Items.BARREL, 1), unsavable), Optional.empty(), false);
+        List<AggregateRecipe> scanned = List.of(
+                new AggregateRecipe("unsavable-output",
+                        ResourceLocation.fromNamespaceAndPath("aeallpattern", "unsavable/output"),
+                        List.of(stack(Items.OAK_LOG, 1)), List.of(unsavable), 1),
+                scannedRecipe("savable", "unsavable/none", Items.RAW_IRON, 1),
+                new AggregateRecipe("unsavable-input",
+                        ResourceLocation.fromNamespaceAndPath("aeallpattern", "unsavable/input"),
+                        AggregatePatternKind.PROCESSING, List.of(barrelOrChest.primary()), List.of(barrelOrChest),
+                        List.of(stack(Items.IRON_INGOT, 1)), 1));
+        var server = helper.getLevel().getServer();
+        var library = AggregatePatternLibrary.get(server);
+
+        AggregatePatternRef ref = library.put(server,
+                ResourceLocation.fromNamespaceAndPath("aeallpattern", "unsavable_machine"),
+                "block.aeallpattern.unsavable_machine", scanned);
+        server.overworld().getDataStorage().save();
+
+        helper.assertValueEqual(
+                library.recipes(server, ref.libraryId()).orElseThrow().stream()
+                        .map(AggregateRecipe::patternId).toList(),
+                List.of("savable"), "the library did not keep exactly the recipes it can save");
+        helper.succeed();
+    }
+
+    /** 0.2.8 had no limit for its list of switched off recipes, so the rules that replace it need none either. */
+    @GameTest(template = "empty", timeoutTicks = 100)
+    public static void manySwitchedOffRecipesReachTheClient(GameTestHelper helper) {
+        List<String> catalog = new ArrayList<>();
+        for (int index = 0; index < 60_000; index++) {
+            catalog.add(String.format("%064x", index));
+        }
+        List<String> switchedOff = catalog.subList(0, 25_000);
+        ItemStack aggregate = new ItemStack(ModItems.AGGREGATE_PATTERN.get());
+        aggregate.set(ModDataComponents.AGGREGATE_PATTERN_SELECTION.get(),
+                new AggregatePatternSelection(false, switchedOff));
+        AggregatePatternRulesStore.load(aggregate, catalog);
+        var buffer = new RegistryFriendlyByteBuf(Unpooled.buffer(), helper.getLevel().registryAccess());
+        try {
+            ItemStack.STREAM_CODEC.encode(buffer, aggregate);
+            var received = ModDataComponents.getAggregatePatternRules(ItemStack.STREAM_CODEC.decode(buffer));
+            helper.assertTrue(received != null && received.switchedOffCount() == switchedOff.size(),
+                    "the client received other rules than the server sent");
+        } finally {
+            buffer.release();
+        }
         helper.succeed();
     }
 

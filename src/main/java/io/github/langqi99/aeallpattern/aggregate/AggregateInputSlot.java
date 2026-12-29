@@ -200,7 +200,8 @@ public record AggregateInputSlot(
         if (count < 1 || count > MAX_ALTERNATIVES) {
             throw new IllegalArgumentException("invalid input alternative count: " + count);
         }
-        List<GenericStack> alternatives = new ArrayList<>(count);
+        // The client sends the count, so it must not decide how much memory is reserved.
+        List<GenericStack> alternatives = new ArrayList<>(Math.min(count, 256));
         for (int index = 0; index < count; index++) {
             alternatives.add(GenericStack.STREAM_CODEC.decode(buffer));
         }

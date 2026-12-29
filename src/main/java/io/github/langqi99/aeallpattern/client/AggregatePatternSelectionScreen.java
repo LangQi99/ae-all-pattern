@@ -1016,7 +1016,7 @@ public final class AggregatePatternSelectionScreen extends AbstractContainerScre
     }
 
     private void renderRulesTooltip(GuiGraphics graphics, int mouseX, int mouseY) {
-        if (newRuleButton != null && !newRuleButton.active && newRuleButton.isMouseOver(mouseX, mouseY)) {
+        if (newRuleButton != null && !newRuleButton.active && newRuleButton.isHovered()) {
             graphics.renderTooltip(font,
                     Component.translatable(RULES_KEY + "limit_reached", AggregatePatternRules.MAX_RULES),
                     mouseX, mouseY);

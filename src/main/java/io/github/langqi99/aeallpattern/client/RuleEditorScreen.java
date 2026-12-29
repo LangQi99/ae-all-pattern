@@ -192,7 +192,14 @@ public final class RuleEditorScreen extends Screen {
         addRenderableWidget(Button.builder(Component.translatable(KEY + "cancel"), button -> onClose())
                 .bounds(bx, top + buttonsY, buttonWidth, 20).build());
         updateSaveButton();
-        if (queryBox != null) {
+    }
+
+    /** Minecraft calls this after init(); after a key it would give the focus to the next widget. */
+    @Override
+    protected void setInitialFocus() {
+        if (queryBox == null) {
+            super.setInitialFocus();
+        } else {
             setInitialFocus(queryBox);
         }
     }

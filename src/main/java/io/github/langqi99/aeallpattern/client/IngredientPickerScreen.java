@@ -100,6 +100,11 @@ final class IngredientPickerScreen extends Screen {
                         Component.translatable("gui.aeallpattern.aggregate_rules.editor.cancel"), button -> onClose())
                 .bounds(left + INSET + half + 2, top + BUTTONS_Y, half, 20)
                 .build());
+    }
+
+    /** Minecraft calls this after init(); after a key it would give the focus to the next widget. */
+    @Override
+    protected void setInitialFocus() {
         setInitialFocus(searchBox);
     }
 

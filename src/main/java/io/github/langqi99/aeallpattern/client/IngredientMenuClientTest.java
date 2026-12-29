@@ -12,14 +12,24 @@ import io.github.langqi99.aeallpattern.aggregate.AggregatePatternLibrary;
 import io.github.langqi99.aeallpattern.aggregate.AggregatePatternRef;
 import io.github.langqi99.aeallpattern.aggregate.AggregatePatternSelectionMenu;
 import io.github.langqi99.aeallpattern.aggregate.AggregateRecipe;
+import io.github.langqi99.aeallpattern.aggregate.AggregateSearchMode;
+import io.github.langqi99.aeallpattern.aggregate.rules.AggregatePatternRules;
+import io.github.langqi99.aeallpattern.aggregate.rules.OptionOverrides;
+import io.github.langqi99.aeallpattern.aggregate.rules.RecipeRule;
+import io.github.langqi99.aeallpattern.aggregate.rules.RuleAction;
 import io.github.langqi99.aeallpattern.registry.ModDataComponents;
 import io.github.langqi99.aeallpattern.registry.ModItems;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
+import net.minecraft.client.InputType;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Screenshot;
+import net.minecraft.client.gui.Font;
+import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
@@ -34,10 +44,12 @@ final class IngredientMenuClientTest {
     private static final int TIMEOUT_TICKS = 1_200;
     /** Frames between a click and the next step, so that every screen is drawn before it is judged. */
     private static final int SETTLE_TICKS = 10;
+    /** Matches neither recipe, so the rules with it change nothing for the steps before them. */
+    private static final String NO_RECIPE = "zzz";
 
     private enum Step {
         GIVE_PATTERN, USE_PATTERN, SHOW_RECIPES, OPEN_RECIPE, WAIT_ROWS, OPEN_PICKER, SEARCH, PICK, SAVE,
-        WAIT_TILE, CHECK_SERVER, COVER_SEARCH, UNCOVER, PASS, DONE
+        WAIT_TILE, CHECK_SERVER, COVER_SEARCH, UNCOVER, NEW_RULE, WRITE_RULE, SAVE_RULE, RULE_LIMIT, PASS, DONE
     }
 
     private static Step step = Step.GIVE_PATTERN;
@@ -100,6 +112,8 @@ final class IngredientMenuClientTest {
             }
             case OPEN_PICKER -> {
                 screenshot(minecraft, "aap-recipe-window.png");
+                // After a key, Minecraft gives the focus of a new screen away once more.
+                minecraft.setLastInputType(InputType.KEYBOARD_TAB);
                 click(slot(minecraft));
                 next(Step.SEARCH);
             }
@@ -108,8 +122,7 @@ final class IngredientMenuClientTest {
                 // Before typing, so that the picture shows the whole grid with the marked item.
                 screenshot(minecraft, "aap-ingredient-picker.png");
                 // The name in the language of the client, which is what the search matches.
-                birch().getDisplayName().getString().chars().forEach(letter -> require(
-                        minecraft.screen.charTyped((char) letter, 0), "the search box has no focus"));
+                type(minecraft, birch().getDisplayName().getString());
                 next(Step.PICK);
             }
             case PICK -> {
@@ -149,7 +162,36 @@ final class IngredientMenuClientTest {
                 minecraft.screen.onClose();
                 require(button(minecraft, "gui.aeallpattern.aggregate_rules.reset_manual").active,
                         "the answer behind the recipe window was lost");
-                next(Step.PASS);
+                next(Step.NEW_RULE);
+            }
+            case NEW_RULE -> {
+                // The third side tab holds the rules; the pattern came with all but one of them.
+                AggregatePatternSelectionScreen screen = (AggregatePatternSelectionScreen) minecraft.screen;
+                click(screen.getGuiLeft() - 11, screen.getGuiTop() + 67, 0);
+                click(button(minecraft, "gui.aeallpattern.aggregate_rules.new_rule"));
+                next(Step.WRITE_RULE);
+            }
+            case WRITE_RULE -> {
+                require(minecraft.screen instanceof RuleEditorScreen, "the rule editor did not open");
+                type(minecraft, NO_RECIPE);
+                next(Step.SAVE_RULE);
+            }
+            case SAVE_RULE -> {
+                AbstractWidget save = button(minecraft, "gui.aeallpattern.aggregate_rules.editor.save");
+                if (save.active) {
+                    click(save);
+                    next(Step.RULE_LIMIT);
+                }
+            }
+            case RULE_LIMIT -> {
+                if (minecraft.screen instanceof AggregatePatternSelectionScreen screen
+                        && screen.getMenu().rules().size() == AggregatePatternRules.MAX_RULES) {
+                    require(tooltips(minecraft, button(minecraft, "gui.aeallpattern.aggregate_rules.new_rule"))
+                                    .contains(Component.translatable("gui.aeallpattern.aggregate_rules.limit_reached",
+                                            AggregatePatternRules.MAX_RULES)),
+                            "the button does not say why no further rule fits");
+                    next(Step.PASS);
+                }
             }
             case PASS -> {
                 AeAllPattern.LOGGER.info("INGREDIENT_MENU_CLIENT_TEST_PASSED");
@@ -171,6 +213,11 @@ final class IngredientMenuClientTest {
                     List.of(crafting("chest", Items.CHEST, planks(8)), crafting("barrel", Items.BARREL, planks(6))));
             ItemStack pattern = new ItemStack(ModItems.AGGREGATE_PATTERN.get());
             pattern.set(ModDataComponents.AGGREGATE_PATTERN.get(), ref);
+            AggregatePatternRules rules = new AggregatePatternRules(
+                    Collections.nCopies(AggregatePatternRules.MAX_RULES - 1, new RecipeRule(
+                            NO_RECIPE, AggregateSearchMode.OUTPUTS, RuleAction.EXCLUDE, OptionOverrides.NONE)),
+                    Map.of(), Map.of());
+            ModDataComponents.setAggregatePatternRules(pattern, rules);
             ServerPlayer player = server.getPlayerList().getPlayer(playerId);
             player.setItemInHand(InteractionHand.MAIN_HAND, pattern);
             barrelBefore = published(player, Items.BARREL).getDefinition();
@@ -247,6 +294,25 @@ final class IngredientMenuClientTest {
         return new AggregateRecipe("ingredient-menu-" + name, ResourceLocation.fromNamespaceAndPath("minecraft", name),
                 AggregatePatternKind.CRAFTING, slots.stream().map(AggregateInputSlot::primary).toList(), slots,
                 List.of(new GenericStack(AEItemKey.of(product), 1)), 0, 1, false);
+    }
+
+    /** Nothing but a focused text box takes letters. */
+    private static void type(Minecraft minecraft, String text) {
+        text.chars().forEach(letter -> require(
+                minecraft.screen.charTyped((char) letter, 0), "the text box has no focus"));
+    }
+
+    /** Draws the screen once with the mouse on the widget and collects the tooltips of one line. */
+    private static List<Component> tooltips(Minecraft minecraft, AbstractWidget widget) {
+        List<Component> found = new ArrayList<>();
+        GuiGraphics graphics = new GuiGraphics(minecraft, minecraft.renderBuffers().bufferSource()) {
+            @Override
+            public void renderTooltip(Font font, Component text, int x, int y) {
+                found.add(text);
+            }
+        };
+        minecraft.screen.render(graphics, widget.getX() + 2, widget.getY() + 2, 0);
+        return found;
     }
 
     private static void click(AbstractWidget widget) {

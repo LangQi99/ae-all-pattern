@@ -318,12 +318,8 @@ final class PackagedCraftingAdapter implements MachineAdapter {
     }
 
     private static RecipeLayout layout(Spec spec, Recipe<?> recipe) throws ReflectiveOperationException {
-        List<Ingredient> ingredients = new ArrayList<>();
         boolean combination = spec.kind == Kind.COMBINATION;
-        if (combination) {
-            ingredients.add((Ingredient) recipe.getClass().getMethod("getInput").invoke(recipe));
-        }
-        ingredients.addAll(recipe.getIngredients());
+        List<Ingredient> ingredients = combination ? combinationIngredients(recipe) : recipe.getIngredients();
 
         List<List<ItemStack>> alternatives = new ArrayList<>();
         List<List<ItemStack>> candidates = new ArrayList<>();
@@ -353,6 +349,21 @@ final class PackagedCraftingAdapter implements MachineAdapter {
         int height = combination ? 0 : invokeIntOr(recipe, "getHeight", spec.gridSize);
         return new RecipeLayout(
                 List.copyOf(alternatives), List.copyOf(candidates), List.copyOf(positions), width, height);
+    }
+
+    /** The centre first, then the pedestals; {@link #createRecipeInfo} relies on this order. */
+    private static List<Ingredient> combinationIngredients(Recipe<?> recipe) throws ReflectiveOperationException {
+        Method centre;
+        try {
+            centre = recipe.getClass().getMethod("getInput");
+        } catch (NoSuchMethodException ignored) {
+            // Extended Crafting 6.0.10 (1.20.1) has no getInput: its ingredients start with the centre.
+            return recipe.getIngredients();
+        }
+        List<Ingredient> ingredients = new ArrayList<>();
+        ingredients.add((Ingredient) centre.invoke(recipe));
+        ingredients.addAll(recipe.getIngredients());
+        return ingredients;
     }
 
     private static Object createRecipeInfo(

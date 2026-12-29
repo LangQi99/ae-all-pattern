@@ -256,6 +256,7 @@ dependencies {
         localRuntime "curse.maven:ae2-crystal-science-1435174:8498888"
         localRuntime "curse.maven:ae2-lightning-tech-1527395:8638573"
         localRuntime "curse.maven:ae2lt-packaged-provider-1572723:8575412"
+        localRuntime "maven.modrinth:jjuIRIVr:RPG4EriK"
     }
 
     // Packaging integration fixture: PackagedAuto + Extended Crafting bridge.

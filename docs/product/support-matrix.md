@@ -28,6 +28,8 @@
 | PackagedAuto 聚合样板 | 已实现（可选） | 聚合样板可在包装供应器工作流中展开并保持目标机器映射 |
 | Advanced AE 高级样板编码器 | 已实现（可选） | 仅灌注工厂聚合样板可被高级样板编码器读取编辑；未选中的子样板不向编码器暴露 |
 | 万象合金炉聚合样板 | 已实现（可选） | 安装 Useless Mod 时启用高级合金炉兼容；缺失时对应混入不加载 |
+| 样板供应器附属 | 已实现（可选） | CI 会加载并测试 ExtendedAE、ExtendedAE Plus、AdvancedAE、MEGA Cells、Neo ECO AE Extension、AE2 Crystal Science、AE2 Lightning Tech、AE2LT Packaged Provider；其他供应器由通用后备发布（`universalProviderFallback`） |
+| ExtendedAE Plus 智能翻倍 | 已实现（可选） | 需要 ExtendedAE Plus 1.5.5 或更高版本；更早的版本中，聚合样板不会翻倍 |
 | 诊断 | 已实现 | `/aeallpattern status` 与管理员 `/aeallpattern perf` |
 | 绑定器自动投料的概率/流体/化学品 | 暂不支持 | 聚合样板发布与机器执行是两条独立边界；执行仍需对应 AE 兼容层 |
 

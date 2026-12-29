@@ -331,7 +331,7 @@ jobs:
               -Pruntime_industrial_foregoing=false -Pruntime_neoecoae=false
               -Pruntime_ae_provider_addons=true -Pruntime_packaged_addons=false
               -Pruntime_mekanism_addons=false
-              -Pexpected_test_mods=extendedae,extendedae_plus,advanced_ae,ae2cs,ae2lt,ae2ltpp,thunderbolt,ae2wtlib_api,glodium,geckolib,ae2addonlib
+              -Pexpected_test_mods=extendedae,extendedae_plus,advanced_ae,ae2cs,ae2lt,ae2ltpp,thunderbolt,megacells,ae2wtlib_api,glodium,geckolib,ae2addonlib
               -Pforbidden_test_mods=jei,emi,toomanyrecipeviewers
           - name: PackagedAuto-ExtendedCrafting
             properties: >-

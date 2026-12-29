@@ -35,6 +35,7 @@ import java.util.WeakHashMap;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
+import net.minecraft.core.HolderLookup;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceLocation;
@@ -616,7 +617,7 @@ public final class AggregatePatternExpander {
         }
 
         encoded.set(ModDataComponents.VIRTUAL_PATTERN_ID.get(),
-                virtualPatternId(virtualIdPrefix, options, configuredInputs));
+                virtualPatternId(virtualIdPrefix, options, configuredInputs, level.registryAccess()));
         AEItemKey definition = AEItemKey.of(encoded);
         if (delegate instanceof IMolecularAssemblerSupportedPattern assemblerPattern) {
             return new AggregateAssemblerPatternDetails(
@@ -823,11 +824,17 @@ public final class AggregatePatternExpander {
     private static String virtualPatternId(
             String prefix,
             AggregatePatternOptions options,
-            List<AggregateInputSlot> configuredInputs) {
+            List<AggregateInputSlot> configuredInputs,
+            HolderLookup.Provider registries) {
         String value = prefix + ":options=" + options.flags();
         if (!configuredInputs.isEmpty()) {
             // Makes refreshed providers observe datapack/tag membership changes without regenerating the item.
-            value += ":inputs=" + Integer.toUnsignedString(configuredInputs.hashCode(), 16);
+            // Crafting jobs are saved with this id, so it must be the same after a restart.
+            int hash = 1;
+            for (AggregateInputSlot slot : configuredInputs) {
+                hash = 31 * hash + slot.stableHash(registries);
+            }
+            value += ":inputs=" + Integer.toUnsignedString(hash, 16);
         }
         if (value.length() <= 160) {
             return value;

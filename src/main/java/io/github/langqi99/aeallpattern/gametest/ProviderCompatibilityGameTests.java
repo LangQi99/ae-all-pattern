@@ -37,7 +37,7 @@ public final class ProviderCompatibilityGameTests {
             net.minecraft.server.level.TicketType.create("aeallpattern_restart_test",
                     java.util.Comparator.comparingLong(net.minecraft.world.level.ChunkPos::toLong));
 
-    private static void prepareRestartChunk(GameTestHelper helper, BlockPos pos) {
+    static void prepareRestartChunk(GameTestHelper helper, BlockPos pos) {
         var level = helper.getLevel();
         var chunk = new net.minecraft.world.level.ChunkPos(pos);
         // Runtime-only ticket: verify must exercise a cold load, not a saved /forceload.
@@ -51,7 +51,7 @@ public final class ProviderCompatibilityGameTests {
         }
     }
 
-    private static void assertRestartChunkTicking(GameTestHelper helper, BlockPos pos) {
+    static void assertRestartChunkTicking(GameTestHelper helper, BlockPos pos) {
         var level = helper.getLevel();
         var chunk = new net.minecraft.world.level.ChunkPos(pos);
         helper.assertTrue(!level.getForcedChunks().contains(chunk.toLong()),

@@ -1,0 +1,305 @@
+name: Release
+
+# Pushing the tag v<mod_version> on mc/1.20.1 publishes one release with both files: Forge from the
+# tagged commit, NeoForge from main. Pull requests that change this file and manual runs are dry
+# runs: they build the same files and only keep them as an artifact.
+# Steps, secrets and variables: docs/release/build-and-publish.md
+on:
+  push:
+    tags: ['v*']
+  pull_request:
+    paths: ['.github/workflows/release.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ae-all-pattern-release-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'push' }}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  # The commit of main is looked up only here. "Re-run failed jobs" keeps the outputs of this job,
+  # so a later attempt builds the same commit even if main has moved on.
+  prepare:
+    name: Check versions and commits
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.release.outputs.version }}
+      title: ${{ steps.release.outputs.title }}
+      forge_jar: ${{ steps.release.outputs.forge_jar }}
+      neoforge_jar: ${{ steps.release.outputs.neoforge_jar }}
+      neoforge_commit: ${{ steps.release.outputs.neoforge_commit }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Check versions, tag and branch
+        id: release
+        env:
+          FORGE_BRANCH: mc/1.20.1
+          NEOFORGE_BRANCH: main
+        run: |
+          fail() {
+            echo "::error title=$1::$2"
+            exit 1
+          }
+          mod_version() {
+            git show "$1:gradle.properties" | sed -n 's/^mod_version=//p'
+          }
+          neoforge_commit=$(git rev-parse "origin/$NEOFORGE_BRANCH")
+          version=$(mod_version HEAD)
+          neoforge_version=$(mod_version "$neoforge_commit")
+          valid='^[0-9]+(\.[0-9]+)+(-[0-9A-Za-z.-]+)?$'
+          if [[ ! $version =~ $valid || ! $neoforge_version =~ $valid ]]; then
+            fail "Invalid version" "mod_version is '$version' here and '$neoforge_version' on $NEOFORGE_BRANCH"
+          fi
+          if [[ $GITHUB_EVENT_NAME == push ]]; then
+            if [[ $GITHUB_REF_NAME != "v$version" ]]; then
+              fail "Tag does not match" "The tag is $GITHUB_REF_NAME, but mod_version in gradle.properties is $version (expected tag: v$version)"
+            fi
+            if ! git merge-base --is-ancestor HEAD "origin/$FORGE_BRANCH"; then
+              fail "Wrong branch" "Commit $GITHUB_SHA is not on $FORGE_BRANCH. Release tags belong there, the NeoForge file comes from $NEOFORGE_BRANCH"
+            fi
+          fi
+          if [[ $neoforge_version != "$version" ]]; then
+            message="mod_version is $version here, but $neoforge_version on $NEOFORGE_BRANCH (commit $neoforge_commit)"
+            if [[ $GITHUB_EVENT_NAME == push ]]; then
+              fail "Versions differ" "$message"
+            fi
+            echo "::warning title=Versions differ::$message. A tag would stop here"
+          fi
+          {
+            echo "version=$version"
+            echo "title=AE All Pattern $version — 1.20.1 Forge + 1.21.1 NeoForge（提前备份）"
+            echo "forge_jar=aeallpattern-1.20.1-forge-$version.jar"
+            echo "neoforge_jar=aeallpattern-1.21.1-neoforge-$neoforge_version.jar"
+            echo "neoforge_version=$neoforge_version"
+            echo "neoforge_commit=$neoforge_commit"
+          } >> "$GITHUB_OUTPUT"
+      - name: Write the release text
+        env:
+          VERSION: ${{ steps.release.outputs.version }}
+          NEOFORGE_VERSION: ${{ steps.release.outputs.neoforge_version }}
+          NEOFORGE_COMMIT: ${{ steps.release.outputs.neoforge_commit }}
+          COMMIT_URL: ${{ github.server_url }}/${{ github.repository }}/commit
+        run: |
+          page="docs/release/$VERSION.md"
+          section() {
+            # The "" makes awk compare text; as numbers, 1.10 and 1.1 would be the same version.
+            git show "$1:CHANGELOG.md" |
+              awk -v version="$2" '/^## / { found = ($2 "" == version); next } found'
+          }
+          missing() {
+            echo "::error title=No release text::Add $page, or a section '## $1' to CHANGELOG.md on $2"
+            exit 1
+          }
+          if [[ -f $page ]]; then
+            cp "$page" RELEASE_NOTES.md
+          else
+            forge=$(section HEAD "$VERSION")
+            neoforge=$(section "$NEOFORGE_COMMIT" "$NEOFORGE_VERSION")
+            [[ $forge == *[![:space:]]* ]] || missing "$VERSION" mc/1.20.1
+            [[ $neoforge == *[![:space:]]* ]] || missing "$NEOFORGE_VERSION" main
+            printf '## 1.20.1 Forge\n%s\n\n## 1.21.1 NeoForge\n%s\n' "$forge" "$neoforge" > RELEASE_NOTES.md
+          fi
+          # The tag names only the Forge commit, so the text names both.
+          forge_commit=$(git rev-parse HEAD)
+          {
+            printf '\n\n---\n\nBuilt from / 构建来源:\n\n'
+            printf -- '- 1.20.1 Forge: [%s](%s)\n' "${forge_commit::7}" "$COMMIT_URL/$forge_commit"
+            printf -- '- 1.21.1 NeoForge: [%s](%s)\n' "${NEOFORGE_COMMIT::7}" "$COMMIT_URL/$NEOFORGE_COMMIT"
+          } >> RELEASE_NOTES.md
+      - uses: actions/upload-artifact@v4
+        with:
+          name: part-text
+          path: RELEASE_NOTES.md
+          if-no-files-found: error
+          overwrite: true
+
+  build:
+    name: Build ${{ matrix.name }}
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - loader: forge
+            name: Forge 1.20.1
+            java: 17
+            jar: ${{ needs.prepare.outputs.forge_jar }}
+          - loader: neoforge
+            name: NeoForge 1.21.1
+            java: 21
+            jar: ${{ needs.prepare.outputs.neoforge_jar }}
+            commit: ${{ needs.prepare.outputs.neoforge_commit }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # Empty for Forge: that is the commit of this run.
+          ref: ${{ matrix.commit }}
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: ${{ matrix.java }}
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Check documentation links, index and versions
+        if: hashFiles('tools/check_docs.py') != ''
+        run: python3 tools/check_docs.py
+      # The switch leaves out two test mods that are not part of the JAR. Up to 0.2.8, main gets
+      # them from a server that no longer exists.
+      - name: Compile, unit test, and verify release contents
+        run: ./gradlew clean check build -Pruntime_mystical_agriculture=false --stacktrace
+      - uses: actions/upload-artifact@v4
+        with:
+          name: part-${{ matrix.loader }}
+          path: build/libs/${{ matrix.jar }}
+          if-no-files-found: error
+          overwrite: true
+
+  # Runs only after both builds, and everything below needs this job.
+  collect:
+    name: Collect release files
+    needs: [prepare, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: part-*
+          merge-multiple: true
+          path: release
+      - name: Add the checksums
+        working-directory: release
+        env:
+          TITLE: ${{ needs.prepare.outputs.title }}
+          FORGE_JAR: ${{ needs.prepare.outputs.forge_jar }}
+          NEOFORGE_JAR: ${{ needs.prepare.outputs.neoforge_jar }}
+        run: |
+          sha256sum "$FORGE_JAR" "$NEOFORGE_JAR" > SHA256SUMS
+          {
+            if [[ $GITHUB_EVENT_NAME != push ]]; then
+              printf '**Dry run: nothing is published.**\n\n'
+            fi
+            printf '# %s\n\n' "$TITLE"
+            sed 's/^/    /' SHA256SUMS
+            printf '\n'
+            cat RELEASE_NOTES.md
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-${{ needs.prepare.outputs.version }}
+          path: release
+          if-no-files-found: error
+          overwrite: true
+
+  github-release:
+    name: Publish on GitHub
+    needs: [prepare, collect]
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-${{ needs.prepare.outputs.version }}
+      - name: Create the pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TITLE: ${{ needs.prepare.outputs.title }}
+          FORGE_JAR: ${{ needs.prepare.outputs.forge_jar }}
+          NEOFORGE_JAR: ${{ needs.prepare.outputs.neoforge_jar }}
+        run: |
+          sha256sum --check SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" "$FORGE_JAR" "$NEOFORGE_JAR" SHA256SUMS --verify-tag \
+            --prerelease --latest=false --title "$TITLE" --notes-file RELEASE_NOTES.md
+
+  # One job per platform and file, so that "Re-run failed jobs" never uploads the others again.
+  platforms:
+    name: Upload ${{ matrix.name }} to ${{ matrix.platform }}
+    needs: [prepare, github-release]
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions: {}
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: [CurseForge, Modrinth]
+        loader: [forge, neoforge]
+        # Dependencies as in mods.toml and, on main, neoforge.mods.toml. Braces hold a differing
+        # CurseForge name; AE2 JEI Integration does not exist on Modrinth.
+        include:
+          - loader: forge
+            name: Forge 1.20.1
+            minecraft: 1.20.1
+            java: 17
+            jar: ${{ needs.prepare.outputs.forge_jar }}
+            dependencies: |
+              ae2(required){curseforge:applied-energistics-2}
+              guideme(required)
+              mekanism(optional)
+              jei(optional)
+              applied-mekanistics(optional)
+          - loader: neoforge
+            name: NeoForge 1.21.1
+            minecraft: 1.21.1
+            java: 21
+            jar: ${{ needs.prepare.outputs.neoforge_jar }}
+            dependencies: |
+              ae2(required){curseforge:applied-energistics-2}
+              guideme(required)
+              mekanism(optional)
+              jei(optional)
+              ae2-jei-integration(optional)#(ignore:modrinth)
+              applied-mekanistics(optional)
+    steps:
+      - name: Look for the token and the project ID
+        id: access
+        env:
+          PLATFORM: ${{ matrix.platform }}
+          HAS_TOKEN: ${{ matrix.platform == 'CurseForge' && secrets.CURSEFORGE_TOKEN != '' || matrix.platform == 'Modrinth' && secrets.MODRINTH_TOKEN != '' }}
+          PROJECT_ID: ${{ matrix.platform == 'CurseForge' && vars.CURSEFORGE_PROJECT_ID || matrix.platform == 'Modrinth' && vars.MODRINTH_PROJECT_ID || '' }}
+        run: |
+          if [[ $HAS_TOKEN != true ]]; then
+            echo "::notice title=$PLATFORM skipped::The secret ${PLATFORM^^}_TOKEN is not set, nothing was uploaded"
+          elif [[ -z $PROJECT_ID ]]; then
+            echo "::error title=$PLATFORM project unknown::Set the repository variable ${PLATFORM^^}_PROJECT_ID"
+            exit 1
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/download-artifact@v4
+        if: steps.access.outputs.ready == 'true'
+        with:
+          name: release-${{ needs.prepare.outputs.version }}
+      - name: Upload the JAR
+        if: steps.access.outputs.ready == 'true'
+        uses: Kira-NT/mc-publish@c23376546a97f5ba7984e94445da359459b14419 # v3.3.2
+        with:
+          curseforge-id: ${{ vars.CURSEFORGE_PROJECT_ID }}
+          curseforge-token: ${{ matrix.platform == 'CurseForge' && secrets.CURSEFORGE_TOKEN || '' }}
+          modrinth-id: ${{ vars.MODRINTH_PROJECT_ID }}
+          modrinth-token: ${{ matrix.platform == 'Modrinth' && secrets.MODRINTH_TOKEN || '' }}
+          modrinth-featured: false
+          modrinth-unfeature-mode: none
+          files: ${{ matrix.jar }}
+          name: AE All Pattern ${{ needs.prepare.outputs.version }} - ${{ matrix.name }}
+          version: ${{ needs.prepare.outputs.version }}
+          version-type: beta
+          changelog-file: RELEASE_NOTES.md
+          loaders: ${{ matrix.loader }}
+          game-versions: ${{ matrix.minecraft }}
+          java: ${{ matrix.java }}
+          dependencies: ${{ matrix.dependencies }}

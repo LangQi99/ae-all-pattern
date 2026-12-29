@@ -1,6 +1,7 @@
 package io.github.langqi99.aeallpattern.aggregate;
 
 import appeng.api.stacks.AEItemKey;
+import appeng.api.stacks.AEKey;
 import appeng.api.stacks.GenericStack;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.DataResult;
@@ -8,6 +9,7 @@ import com.mojang.serialization.codecs.RecordCodecBuilder;
 import io.github.langqi99.aeallpattern.config.AeAllPatternCommonConfig;
 import java.util.*;
 import net.minecraft.core.Holder;
+import net.minecraft.core.HolderLookup;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.network.RegistryFriendlyByteBuf;
@@ -142,6 +144,32 @@ public record AggregateInputSlot(
 
     public boolean hasAlternatives() {
         return itemTag.isPresent() || alternatives.size() > 1;
+    }
+
+    /**
+     * Hash of the alternatives and their amounts that may be saved. {@link #hashCode()} may not: it uses
+     * the identity hash of the item objects, which is another one after every start of the game.
+     */
+    int stableHash(HolderLookup.Provider registries) {
+        int hash = 1;
+        for (GenericStack stack : alternatives) {
+            hash = 31 * hash + stableHash(stack.what(), registries);
+            hash = 31 * hash + Long.hashCode(stack.amount());
+        }
+        return hash;
+    }
+
+    private static int stableHash(AEKey key, HolderLookup.Provider registries) {
+        // A tag can list a thousand items, and nearly all of them are plain: no NBT is built for those.
+        if (key instanceof AEItemKey item && !PreferredRecipes.carriesData(item)) {
+            return key.getId().hashCode();
+        }
+        try {
+            return key.toTagGeneric(registries).hashCode();
+        } catch (RuntimeException notSavable) {
+            // Live recipes of a Pattern Linker may hold such a stack; one recipe must not stop the server.
+            return key.getId().hashCode();
+        }
     }
 
     /** Splits n units into n slots, each retaining the complete candidate set. */

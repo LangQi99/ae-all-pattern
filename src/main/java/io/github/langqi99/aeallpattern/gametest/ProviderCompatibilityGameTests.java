@@ -38,21 +38,23 @@ public final class ProviderCompatibilityGameTests {
             net.minecraft.server.level.TicketType.create("aeallpattern_restart_test",
                     java.util.Comparator.comparingLong(net.minecraft.world.level.ChunkPos::toLong));
 
-    private static void prepareRestartChunk(GameTestHelper helper, BlockPos pos) {
+    static void prepareRestartChunk(GameTestHelper helper, BlockPos pos) {
         var level = helper.getLevel();
         var chunk = new net.minecraft.world.level.ChunkPos(pos);
         // Runtime-only ticket: verify must exercise a cold load, not a saved /forceload.
         level.getChunkSource().addRegionTicket(RESTART_TICKET, chunk, 2, chunk, true);
         // FULL alone is not BLOCK_TICKING. Minecraft's ticking future needs the full 3x3
-        // neighbourhood; generate it before starting the fixture's timed assertions.
-        for (int dx = -1; dx <= 1; dx++) {
-            for (int dz = -1; dz <= 1; dz++) {
+        // neighbourhood. The chunk's entities, without which no block entity ticks, are only
+        // loaded once the full 5x5 neighbourhood is there. Generate all of it before starting the
+        // fixture's timed assertions: the test server does not wait between its ticks.
+        for (int dx = -2; dx <= 2; dx++) {
+            for (int dz = -2; dz <= 2; dz++) {
                 level.getChunk(chunk.x + dx, chunk.z + dz);
             }
         }
     }
 
-    private static void assertRestartChunkTicking(GameTestHelper helper, BlockPos pos) {
+    static void assertRestartChunkTicking(GameTestHelper helper, BlockPos pos) {
         var level = helper.getLevel();
         var chunk = new net.minecraft.world.level.ChunkPos(pos);
         helper.assertTrue(!level.getForcedChunks().contains(chunk.toLong()),
@@ -181,7 +183,7 @@ public final class ProviderCompatibilityGameTests {
 
     /** The button in the provider screen changes this setting. */
     @SuppressWarnings("unchecked")
-    private static void setSmartDoubling(appeng.helpers.patternprovider.PatternProviderLogic logic, boolean on)
+    static void setSmartDoubling(appeng.helpers.patternprovider.PatternProviderLogic logic, boolean on)
             throws ReflectiveOperationException {
         var setting = (appeng.api.config.Setting<appeng.api.config.YesNo>)
                 Class.forName("com.extendedae_plus.api.config.EAPSettings").getField("SMART_DOUBLING").get(null);

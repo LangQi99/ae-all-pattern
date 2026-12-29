@@ -8,10 +8,12 @@ import io.github.langqi99.aeallpattern.aggregate.AggregatePatternSelection;
 import io.github.langqi99.aeallpattern.aggregate.rules.AggregatePatternRules;
 import io.github.langqi99.aeallpattern.aggregate.rules.StoredRules;
 import net.minecraft.core.component.DataComponentType;
+import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.nbt.NbtAccounter;
 import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.component.CustomData;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.neoforge.registries.DeferredHolder;
 import net.neoforged.neoforge.registries.DeferredRegister;
@@ -27,6 +29,9 @@ public final class ModDataComponents {
      * switched off by hand; 0.2.8 allowed more, and a player holding such a pattern could not join.
      */
     private static final long MAX_RULES_BYTES = 16L << 20;
+
+    /** Lies in vanilla's custom data: a component type of its own would keep out players with an older version. */
+    private static final String VIRTUAL_PATTERN_MULTIPLIER = AeAllPattern.MOD_ID + ":virtual_pattern_multiplier";
 
     public static final DeferredHolder<DataComponentType<?>, DataComponentType<AnchorSelection>> ANCHOR_SELECTION =
             COMPONENTS.registerComponentType("anchor_selection", builder -> builder
@@ -61,6 +66,20 @@ public final class ModDataComponents {
                     .cacheEncoding());
 
     private ModDataComponents() {
+    }
+
+    /** How many crafts of the pattern one task of a crafting job stands for. */
+    public static long getVirtualPatternMultiplier(ItemStack stack) {
+        CustomData data = stack.getOrDefault(DataComponents.CUSTOM_DATA, CustomData.EMPTY);
+        return data.contains(VIRTUAL_PATTERN_MULTIPLIER) ? data.copyTag().getLong(VIRTUAL_PATTERN_MULTIPLIER) : 1;
+    }
+
+    public static void setVirtualPatternMultiplier(ItemStack stack, long value) {
+        CustomData.update(DataComponents.CUSTOM_DATA, stack, tag -> tag.putLong(VIRTUAL_PATTERN_MULTIPLIER, value));
+    }
+
+    public static void clearVirtualPatternMultiplier(ItemStack stack) {
+        CustomData.update(DataComponents.CUSTOM_DATA, stack, tag -> tag.remove(VIRTUAL_PATTERN_MULTIPLIER));
     }
 
     /** The stored rules, or null when there are none or this version cannot read them. */

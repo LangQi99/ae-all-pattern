@@ -8,8 +8,8 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 
 /**
- * A crafting job restored after a restart uses the pattern as AE2 decodes it, not our cleaned
- * details; a {@code null} candidate would then crash the CPU at every server start.
+ * A crafting job restored after a restart holds the pattern as AE2 decodes it until our cleaned details
+ * are published again; a {@code null} candidate would then crash the CPU at every server start.
  */
 @Mixin(value = CraftingCpuHelper.class, remap = false)
 public abstract class CraftingCpuHelperMixin {

@@ -4,19 +4,22 @@ import appeng.api.crafting.IPatternDetails;
 import appeng.api.stacks.AEItemKey;
 import appeng.api.stacks.AEKey;
 import appeng.api.stacks.GenericStack;
+import io.github.langqi99.aeallpattern.registry.ModDataComponents;
 import java.util.Objects;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 import org.jetbrains.annotations.Nullable;
 
 /**
  * An aggregate child scaled by Smart Doubling: one craft consumes and produces {@code multiplier}
  * times the original amounts. Mirrors ExtendedAE Plus's ScaledProcessingPattern, which cannot wrap
- * an {@link AggregatePatternDetails}. It only lives in a crafting plan; providers always hold the
+ * an {@link AggregatePatternDetails}. It only lives in crafting plans and jobs; providers always hold the
  * original, so provider lookup and {@code pushPattern} unwrap it to {@link #getOriginal()}.
  */
 public final class ScaledAggregatePatternDetails implements IPatternDetails {
     private final AggregatePatternDetails original;
     private final long multiplier;
+    private final AEItemKey definition;
 
     public ScaledAggregatePatternDetails(AggregatePatternDetails original, long multiplier) {
         if (multiplier <= 0) {
@@ -24,6 +27,9 @@ public final class ScaledAggregatePatternDetails implements IPatternDetails {
         }
         this.original = Objects.requireNonNull(original, "original");
         this.multiplier = multiplier;
+        ItemStack encoded = original.getDefinition().toStack();
+        ModDataComponents.setVirtualPatternMultiplier(encoded, multiplier);
+        this.definition = AEItemKey.of(encoded);
     }
 
     public AggregatePatternDetails getOriginal() {
@@ -34,9 +40,10 @@ public final class ScaledAggregatePatternDetails implements IPatternDetails {
         return multiplier;
     }
 
+    /** Holds the multiplier too, because the definition is all that a saved crafting job keeps of a pattern. */
     @Override
     public AEItemKey getDefinition() {
-        return original.getDefinition();
+        return definition;
     }
 
     @Override

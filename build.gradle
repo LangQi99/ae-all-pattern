@@ -31,9 +31,6 @@ repositories {
     maven { url = 'https://api.modrinth.com/maven' }
     maven { url = 'https://modmaven.dev/' }
     maven { url = 'https://maven.blamejared.com' }
-    // The public endpoint redirects binary artifacts into /releases. Pointing
-    // Gradle there directly avoids resolving only the POM without the mod JAR.
-    maven { url = 'https://maven.blakesmods.com/releases' }
     maven {
         url = 'https://www.cursemaven.com'
         content { includeGroup 'curse.maven' }
@@ -69,6 +66,12 @@ neoForge {
                 systemProperty 'aeallpattern.expectedTestMods',
                         providers.gradleProperty('expected_test_mods').getOrElse('')
             }
+            // Together with client_smoke_test and quickplay_world: opens the real screens in a copied test world.
+            if (providers.gradleProperty('client_screen_smoke_test')
+                    .map { it.toBoolean() }
+                    .getOrElse(false)) {
+                systemProperty 'aeallpattern.clientScreenSmokeTest', 'true'
+            }
             if (providers.gradleProperty('showcase_quickplay')
                     .map { it.toBoolean() }
                     .getOrElse(false)) {
@@ -92,6 +95,9 @@ neoForge {
 
         gameTestServer {
             type = 'gameTestServer'
+            // GameTest-only probe mixins (stand-ins for other mods' injectors). The config and
+            // its classes are excluded from the release jar; only this run loads them.
+            programArguments.addAll '--mixin.config', 'aeallpattern.gametest.mixins.json'
             systemProperty 'aeallpattern.masterfulFixture', providers.gradleProperty('masterful_fixture').getOrElse('false')
             programArgument '--nogui'
             // Keep dependency-matrix tests away from the playable lab save. A
@@ -102,6 +108,8 @@ neoForge {
             systemProperty 'neoforge.enabledGameTestNamespaces', project.mod_id
             systemProperty 'aeallpattern.expectedTestMods',
                     providers.gradleProperty('expected_test_mods').getOrElse('')
+            systemProperty 'aeallpattern.expectedAe2Version',
+                    providers.gradleProperty('expected_ae2_version').getOrElse('')
             systemProperty 'aeallpattern.forbiddenTestMods',
                     providers.gradleProperty('forbidden_test_mods').getOrElse('')
             systemProperty 'aeallpattern.persistencePhase',
@@ -185,12 +193,14 @@ dependencies {
     compileOnly "mezz.jei:jei-${minecraft_version}-neoforge-api:${jei_version}"
     if (project.property('runtime_emi').toBoolean()) {
         localRuntime "maven.modrinth:emi:1.1.24+1.21.1+neoforge"
-        localRuntime "maven.modrinth:yFypjcfd:pEhG9g9P"
+        if (project.property('runtime_tmrv').toBoolean()) {
+            localRuntime "maven.modrinth:yFypjcfd:pEhG9g9P"
+        }
     } else if (project.property('runtime_jei').toBoolean()) {
         localRuntime "mezz.jei:jei-${minecraft_version}-neoforge:${jei_version}"
     }
     if (project.property('runtime_jei').toBoolean()
-            || project.property('runtime_emi').toBoolean()) {
+            || (project.property('runtime_emi').toBoolean() && project.property('runtime_tmrv').toBoolean())) {
         localRuntime "curse.maven:ae2-jei-integration-1074338:${ae2_jei_integration_file_id}"
     }
 
@@ -207,10 +217,9 @@ dependencies {
     // Runtime-only generic JEI compatibility fixture. No Mystical Agriculture
     // classes are referenced by the implementation.
     if (project.property('runtime_mystical_agriculture').toBoolean()) {
-        // Their published POMs contain no packaging metadata, so request the
-        // binary artifacts explicitly for the development runtime fixture.
-        localRuntime "com.blakebr0.cucumber:Cucumber:${cucumber_version}@jar"
-        localRuntime "com.blakebr0.mysticalagriculture:MysticalAgriculture:${mystical_agriculture_version}@jar"
+        // Pin the original binaries by Modrinth file ID. The old Maven URLs now return 404.
+        localRuntime "maven.modrinth:Rw1NrDzF:${cucumber_file_id}"
+        localRuntime "maven.modrinth:C95ReXie:${mystical_agriculture_file_id}"
     }
 
     // Large-tech fixtures used by the video showcase. They remain runtime-only:
@@ -247,11 +256,12 @@ dependencies {
         localRuntime "curse.maven:ae2-crystal-science-1435174:8498888"
         localRuntime "curse.maven:ae2-lightning-tech-1527395:8638573"
         localRuntime "curse.maven:ae2lt-packaged-provider-1572723:8575412"
+        localRuntime "maven.modrinth:jjuIRIVr:RPG4EriK"
     }
 
     // Packaging integration fixture: PackagedAuto + Extended Crafting bridge.
     if (project.property('runtime_packaged_addons').toBoolean()) {
-        localRuntime "com.blakebr0.cucumber:Cucumber:${cucumber_version}@jar"
+        localRuntime "maven.modrinth:Rw1NrDzF:${cucumber_file_id}"
         localRuntime "curse.maven:extended-crafting-268387:7180800"
         localRuntime "curse.maven:packaged-auto-308380:7329743"
         localRuntime "curse.maven:packaged-ex-crafting-322861:8533371"
@@ -292,7 +302,13 @@ registerTaggedTest('testAmplifyingCyclePlanning', ['amplifying-cycle-planning'])
 registerTaggedTest('testAmplifyingCycleAdapter', ['amplifying-cycle-adapter'])
 registerTaggedTest('testAmplifyingCyclePolicy', ['amplifying-cycle-policy'])
 
+def gameTestProbeEntries = [
+        'aeallpattern.gametest.mixins.json',
+        'io/github/langqi99/aeallpattern/gametest/probe/**',
+]
+
 tasks.named('jar', Jar).configure {
+    exclude(gameTestProbeEntries)
     from(rootProject.file('LICENSE')) {
         into 'META-INF'
     }
@@ -380,6 +396,8 @@ def verifyReleaseJar = tasks.register('verifyReleaseJar') {
                     'META-INF/LICENSE',
                     'META-INF/NOTICE.md',
                     'META-INF/licenses/routing-engine-LGPL-3.0.txt',
+                    'aeallpattern.mixins.json',
+                    'aeallpattern.compat.mixins.json',
                     'icon.png',
                     'assets/aeallpattern/textures/item/pattern_binder.png',
                     'assets/aeallpattern/textures/block/pattern_linker.png',
@@ -392,6 +410,10 @@ def verifyReleaseJar = tasks.register('verifyReleaseJar') {
             if (names.contains('META-INF/jarjar/metadata.json')
                     || names.any { it.startsWith('META-INF/jarjar/') }) {
                 throw new GradleException('Release JAR must not contain nested mods')
+            }
+            if (names.any { it == 'aeallpattern.gametest.mixins.json'
+                    || it.startsWith('io/github/langqi99/aeallpattern/gametest/probe/') }) {
+                throw new GradleException('Release JAR must not contain the GameTest-only probe mixins')
             }
             if (names.any { it.startsWith('com/moakiee/thunderbolt/') }) {
                 throw new GradleException('Release JAR must not expose the upstream Thunderbolt package')

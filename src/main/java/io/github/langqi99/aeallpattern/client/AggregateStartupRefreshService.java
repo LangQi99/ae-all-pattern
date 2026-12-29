@@ -9,7 +9,9 @@ import java.util.ArrayDeque;
 import java.util.Collection;
 import java.util.Deque;
 import java.util.List;
+import java.util.UUID;
 import net.minecraft.client.Minecraft;
+import net.minecraft.resources.ResourceLocation;
 import net.neoforged.fml.ModList;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 
@@ -22,6 +24,7 @@ public final class AggregateStartupRefreshService {
     private static long metadataRevisionAtReset;
     private static long awaitingMetadataRevision = -1;
     private static int acknowledgementTicks;
+    private static boolean currentSkipped;
 
     private AggregateStartupRefreshService() {
     }
@@ -42,7 +45,7 @@ public final class AggregateStartupRefreshService {
             AeAllPattern.LOGGER.info("Queued {} aggregate catalogs for world-entry refresh", QUEUE.size());
         }
         if (awaitingMetadataRevision >= 0) {
-            if (AggregateMetadataView.revision() > awaitingMetadataRevision) {
+            if (currentSkipped || AggregateMetadataView.revision() > awaitingMetadataRevision) {
                 awaitingMetadataRevision = -1;
                 acknowledgementTicks = 0;
             } else if (++acknowledgementTicks < 600) {
@@ -72,6 +75,7 @@ public final class AggregateStartupRefreshService {
         }
 
         AggregateMetadataView.Entry entry = QUEUE.peekFirst();
+        currentSkipped = false;
         boolean started;
         if (useEmi) {
             started = EmiAggregateScanner.refresh(entry);
@@ -89,6 +93,16 @@ public final class AggregateStartupRefreshService {
             awaitingMetadataRevision = AggregateMetadataView.revision();
             acknowledgementTicks = 0;
         }
+    }
+
+    /**
+     * Records that this client could not scan the current catalog. Nothing is uploaded, so the
+     * saved recipes stay and the queue must not wait for the server. A later login may retry.
+     */
+    public static void skipCurrent(UUID libraryId, ResourceLocation catalystId, String reason) {
+        currentSkipped = true;
+        AeAllPattern.LOGGER.warn("Kept aggregate catalog {} ({}) unchanged: {}",
+                libraryId, catalystId, reason);
     }
 
     static List<AggregateMetadataView.Entry> entriesNeedingRefresh(
@@ -110,5 +124,6 @@ public final class AggregateStartupRefreshService {
         metadataRevisionAtReset = AggregateMetadataView.revision();
         awaitingMetadataRevision = -1;
         acknowledgementTicks = 0;
+        currentSkipped = false;
     }
 }

@@ -2,13 +2,22 @@ package io.github.langqi99.aeallpattern.gametest;
 
 import appeng.api.crafting.IPatternDetails;
 import appeng.api.inventories.InternalInventory;
+import appeng.api.networking.crafting.ICraftingPlan;
 import appeng.api.stacks.AEItemKey;
 import appeng.api.stacks.GenericStack;
+import com.google.common.collect.Iterables;
 import io.github.langqi99.aeallpattern.AeAllPattern;
+import io.github.langqi99.aeallpattern.ae.UniversalAggregatePublication;
 import io.github.langqi99.aeallpattern.aggregate.*;
+import io.github.langqi99.aeallpattern.compat.AggregateSmartDoubling;
+import io.github.langqi99.aeallpattern.internal.routing.ae2.crafting.CraftingRoutePolicy;
+import io.github.langqi99.aeallpattern.internal.routing.ae2.crafting.CraftingRoutePolicyContext;
 import io.github.langqi99.aeallpattern.registry.ModDataComponents;
 import io.github.langqi99.aeallpattern.registry.ModItems;
 import java.util.List;
+import java.util.Map;
+import java.util.concurrent.Future;
+import java.util.function.Supplier;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.gametest.framework.GameTest;
@@ -82,6 +91,202 @@ public final class ProviderCompatibilityGameTests {
         var stack = new ItemStack(ModItems.AGGREGATE_PATTERN.get());
         stack.set(ModDataComponents.AGGREGATE_PATTERN.get(), ref);
         return stack;
+    }
+
+    /** Default batch: it needs the synchronous expansion and adds a recipe for the length of one tick. */
+    @GameTest(template = "empty", timeoutTicks = 80)
+    public static void advancedProviderAcceptsARecipeWithAnEmptyCandidate(GameTestHelper helper) {
+        var block = BuiltInRegistries.BLOCK.getOptional(id("advanced_ae:small_adv_pattern_provider"));
+        if (block.isEmpty()) { helper.succeed(); return; }
+        var pos = new BlockPos(1, 1, 1);
+        helper.setBlock(pos, block.get());
+        helper.runAfterDelay(10, () -> {
+            Object provider = helper.getLevel().getBlockEntity(helper.absolutePos(pos));
+            CoreGameTests.withRecipe(helper.getLevel().getServer(), CoreGameTests.emptyCandidateRecipe(), () -> {
+                try {
+                    Object logic = provider.getClass().getMethod("getLogic").invoke(provider);
+                    var inventory = (InternalInventory) logic.getClass().getMethod("getPatternInv").invoke(logic);
+                    var update = logic.getClass().getMethod("updatePatterns");
+                    inventory.setItemDirect(0,
+                            CoreGameTests.emptyCandidateAggregate(helper, "empty_candidate_advanced"));
+                    update.invoke(logic);
+                    var patterns = (List<?>) logic.getClass().getMethod("getAvailablePatterns").invoke(logic);
+                    helper.assertTrue(patterns.size() == 2, "not every recipe was published: " + patterns.size());
+                    inventory.setItemDirect(0, ItemStack.EMPTY);
+                    update.invoke(logic);
+                } catch (ReflectiveOperationException e) { throw new IllegalStateException(e); }
+            });
+            helper.succeed();
+        });
+    }
+
+    /**
+     * AE2 and Tianshu should plan one 64x craft with Smart Doubling enabled.
+     * The provider must accept the batch and leave recipes that reuse an input unscaled.
+     */
+    @GameTest(batch = "provider_compat", template = "empty", timeoutTicks = 400)
+    public static void smartDoublingScalesAggregateChildren(GameTestHelper helper) {
+        Class<?> holder;
+        try {
+            holder = Class.forName("com.extendedae_plus.api.smartDoubling.ISmartDoublingHolder");
+        } catch (ClassNotFoundException absent) { helper.succeed(); return; }
+        var pos = new BlockPos(1, 1, 1);
+        helper.setBlock(pos, appeng.core.definitions.AEBlocks.PATTERN_PROVIDER.block());
+        helper.setBlock(pos.south(), appeng.core.definitions.AEBlocks.CREATIVE_ENERGY_CELL.block());
+        helper.setBlock(pos.above(), net.minecraft.world.level.block.Blocks.CHEST);
+        helper.runAfterDelay(10, () -> {
+            try {
+                var provider = (appeng.blockentity.crafting.PatternProviderBlockEntity)
+                        helper.getLevel().getBlockEntity(helper.absolutePos(pos));
+                var logic = provider.getLogic();
+                helper.assertTrue(holder.isInstance(logic), "ExtendedAE Plus did not extend the provider logic");
+                var recipes = List.of(new AggregateRecipe("sd-aggregate-stone", id("minecraft:furnace"),
+                        AggregatePatternKind.PROCESSING,
+                        List.of(new GenericStack(AEItemKey.of(Items.COBBLESTONE), 1)),
+                        List.of(new GenericStack(AEItemKey.of(Items.STONE), 1)), 1),
+                        new AggregateRecipe("sd-reuse-redstone", id("minecraft:furnace"),
+                                AggregatePatternKind.PROCESSING,
+                                List.of(new GenericStack(AEItemKey.of(Items.REDSTONE), 1),
+                                        new GenericStack(AEItemKey.of(Items.COBBLESTONE), 1)),
+                                List.of(new GenericStack(AEItemKey.of(Items.REDSTONE), 2)), 1));
+                var ref = AggregatePatternLibrary.get(helper.getLevel().getServer()).put(
+                        helper.getLevel().getServer(), id("minecraft:furnace"),
+                        "block.minecraft.furnace", recipes);
+                var stack = new ItemStack(ModItems.AGGREGATE_PATTERN.get());
+                stack.set(ModDataComponents.AGGREGATE_PATTERN.get(), ref);
+                logic.getPatternInv().setItemDirect(0, stack);
+                provider.setChanged();
+                waitForAggregateChild(helper, provider, 0);
+            } catch (ReflectiveOperationException e) { throw new IllegalStateException(e); }
+        });
+    }
+
+    private static void waitForAggregateChild(GameTestHelper helper,
+            appeng.blockentity.crafting.PatternProviderBlockEntity provider, int attempts)
+            throws ReflectiveOperationException {
+        var logic = provider.getLogic();
+        var grid = provider.getMainNode().getGrid();
+        if (logic.getAvailablePatterns().size() == 2 && grid != null
+                && grid.getCraftingService().isCraftable(AEItemKey.of(Items.STONE))) {
+            setSmartDoubling(logic, false);
+            planStone(helper, provider, false, false);
+            return;
+        }
+        helper.assertTrue(attempts < 60, "aggregate child was never published to the grid");
+        helper.runAfterDelay(4, () -> {
+            try { waitForAggregateChild(helper, provider, attempts + 1); }
+            catch (ReflectiveOperationException e) { throw new IllegalStateException(e); }
+        });
+    }
+
+    /** The button in the provider screen changes this setting. */
+    @SuppressWarnings("unchecked")
+    private static void setSmartDoubling(appeng.helpers.patternprovider.PatternProviderLogic logic, boolean on)
+            throws ReflectiveOperationException {
+        var setting = (appeng.api.config.Setting<appeng.api.config.YesNo>)
+                Class.forName("com.extendedae_plus.api.config.EAPSettings").getField("SMART_DOUBLING").get(null);
+        logic.getConfigManager().putSetting(setting, on ? appeng.api.config.YesNo.YES : appeng.api.config.YesNo.NO);
+    }
+
+    private static void planStone(GameTestHelper helper,
+            appeng.blockentity.crafting.PatternProviderBlockEntity provider, boolean smart, boolean routed) {
+        var service = provider.getMainNode().getGrid().getCraftingService();
+        var requester = new appeng.api.networking.crafting.ICraftingSimulationRequester() {
+            @Override
+            public appeng.api.networking.security.IActionSource getActionSource() {
+                return appeng.api.networking.security.IActionSource.ofMachine(provider);
+            }
+
+            @Override
+            public appeng.api.networking.IGridNode getGridNode() {
+                return provider.getMainNode().getNode();
+            }
+        };
+        Supplier<Future<ICraftingPlan>> order = () -> service.beginCraftingCalculation(
+                helper.getLevel(), requester, AEItemKey.of(Items.STONE), 64,
+                appeng.api.networking.crafting.CalculationStrategy.REPORT_MISSING_ITEMS);
+        var future = routed ? CraftingRoutePolicyContext.withPolicy(CraftingRoutePolicy.DEFAULT, order) : order.get();
+        awaitStonePlan(helper, provider, smart, routed, future, 0);
+    }
+
+    private static void awaitStonePlan(GameTestHelper helper,
+            appeng.blockentity.crafting.PatternProviderBlockEntity provider, boolean smart, boolean routed,
+            Future<ICraftingPlan> future, int attempts) {
+        if (!future.isDone()) {
+            helper.assertTrue(attempts < 60, "crafting calculation timed out");
+            helper.runAfterDelay(2, () -> awaitStonePlan(helper, provider, smart, routed, future, attempts + 1));
+            return;
+        }
+        try {
+            var times = future.get().patternTimes();
+            helper.assertTrue(times.size() == 1, "expected one planned pattern, got " + times);
+            var entry = times.entrySet().iterator().next();
+            long perCraft = entry.getKey().getOutputs().getFirst().amount();
+            long crafts = entry.getValue();
+            if (!smart) {
+                helper.assertTrue(perCraft == 1 && crafts == 64,
+                        "Smart Doubling off must plan 64 single crafts, got " + crafts + " x " + perCraft);
+                setSmartDoubling(provider.getLogic(), true);
+                planStone(helper, provider, true, false);
+                return;
+            }
+            helper.assertTrue(perCraft == 64 && crafts == 1,
+                    (routed ? "Tianshu" : "AE2") + " must plan one 64x craft with Smart Doubling, got "
+                            + crafts + " x " + perCraft);
+            if (!routed) {
+                planStone(helper, provider, true, true);
+                return;
+            }
+            // A single redstone can seed every run. Scaling would demand 64 before the first run.
+            var gain = provider.getLogic().getAvailablePatterns().stream()
+                    .filter(p -> p.getPrimaryOutput().what().equals(AEItemKey.of(Items.REDSTONE)))
+                    .findFirst().orElseThrow();
+            var serial = AggregateSmartDoubling.split(Map.of(gain, 64L), provider.getMainNode().getGrid());
+            helper.assertTrue(serial.getOrDefault(gain, 0L) == 64L,
+                    "Smart Doubling must preserve single-seed crafts, got " + serial);
+            var service = (appeng.me.service.CraftingService) provider.getMainNode().getGrid().getCraftingService();
+            helper.assertTrue(Iterables.contains(service.getProviders(entry.getKey()), provider.getLogic()),
+                    "the crafting CPU does not find the provider of the scaled aggregate pattern");
+            // The provider must accept the scaled pattern and hand all inputs to the chest.
+            var inputs = entry.getKey().getInputs();
+            var holders = new appeng.api.stacks.KeyCounter[inputs.length];
+            for (int i = 0; i < inputs.length; i++) {
+                holders[i] = new appeng.api.stacks.KeyCounter();
+                holders[i].add(inputs[i].getPossibleInputs()[0].what(), inputs[i].getMultiplier());
+            }
+            helper.assertTrue(provider.getLogic().pushPattern(entry.getKey(), holders),
+                    "provider rejected the scaled aggregate pattern");
+            var chest = (net.minecraft.world.level.block.entity.ChestBlockEntity)
+                    helper.getLevel().getBlockEntity(helper.absolutePos(new BlockPos(1, 2, 1)));
+            helper.assertTrue(chest.countItem(Items.COBBLESTONE) == 64,
+                    "scaled push did not deliver 64 cobblestone: " + chest.countItem(Items.COBBLESTONE));
+            helper.succeed();
+        } catch (java.util.concurrent.ExecutionException | InterruptedException | ReflectiveOperationException e) {
+            helper.fail("crafting calculation failed: " + e);
+        }
+    }
+
+    /** MEGA only lets processing patterns into its slots; the mixin on that filter adds the aggregate pattern. */
+    @GameTest(batch = "provider_compat", template = "empty", timeoutTicks = 100)
+    public static void megaProviderAcceptsAggregatesButNoOtherItems(GameTestHelper helper) {
+        var block = BuiltInRegistries.BLOCK.getOptional(id("megacells:mega_pattern_provider"));
+        if (block.isEmpty()) { helper.succeed(); return; }
+        var pos = new BlockPos(1, 1, 1);
+        helper.setBlock(pos, block.get());
+        helper.runAfterDelay(10, () -> {
+            var provider = helper.getLevel().getBlockEntity(helper.absolutePos(pos));
+            var logic = ((appeng.helpers.patternprovider.PatternProviderLogicHost) provider).getLogic();
+            var slots = logic.getPatternInv();
+            helper.assertFalse(slots.insertItem(0, new ItemStack(Items.STONE), false).isEmpty(),
+                    "MEGA accepted an unrelated item");
+            helper.assertTrue(slots.insertItem(0, craftingAggregate(helper), false).isEmpty(),
+                    "MEGA rejected the aggregate pattern");
+            helper.runAfterDelay(10, () -> {
+                int published = logic.getAvailablePatterns().size();
+                helper.assertTrue(published == 2, "MEGA did not publish both recipes: " + published);
+                helper.succeed();
+            });
+        });
     }
 
     @GameTest(batch = "provider_compat", template = "empty", timeoutTicks = 100)
@@ -381,5 +586,177 @@ public final class ProviderCompatibilityGameTests {
                 } catch (ReflectiveOperationException e) { throw new IllegalStateException(e); }
             });
         } catch (ReflectiveOperationException e) { throw new IllegalStateException(e); }
+    }
+
+    // --- Universal provider fallback (copy-logic hosts without a compat layer, N5) ---
+
+    private static final BlockPos FALLBACK_ENERGY = new BlockPos(1, 1, 1);
+
+    /** Aggregate with its own catalyst so parallel tests never replace each other's library entry. */
+    private static ItemStack fallbackAggregate(GameTestHelper helper, String name) {
+        var recipes = List.of(new AggregateRecipe(name + "-oak", id("minecraft:oak_planks"),
+                        AggregatePatternKind.CRAFTING,
+                        List.of(new GenericStack(AEItemKey.of(Items.OAK_LOG), 1)),
+                        List.of(new GenericStack(AEItemKey.of(Items.OAK_PLANKS), 4)), 1),
+                new AggregateRecipe(name + "-birch", id("minecraft:birch_planks"),
+                        AggregatePatternKind.CRAFTING,
+                        List.of(new GenericStack(AEItemKey.of(Items.BIRCH_LOG), 1)),
+                        List.of(new GenericStack(AEItemKey.of(Items.BIRCH_PLANKS), 4)), 1));
+        var server = helper.getLevel().getServer();
+        var ref = AggregatePatternLibrary.get(server).put(server,
+                id(AeAllPattern.MOD_ID + ":" + name), "block.aeallpattern." + name, recipes);
+        var stack = new ItemStack(ModItems.AGGREGATE_PATTERN.get());
+        stack.set(ModDataComponents.AGGREGATE_PATTERN.get(), ref);
+        return stack;
+    }
+
+    private static appeng.api.networking.IGridNode energyNode(GameTestHelper helper) {
+        var cell = helper.getLevel().getBlockEntity(helper.absolutePos(FALLBACK_ENERGY));
+        var node = cell instanceof appeng.me.helpers.IGridConnectedBlockEntity host ? host.getMainNode().getNode() : null;
+        helper.assertTrue(node != null && node.isActive(), "creative energy cell grid is not ready yet");
+        return node;
+    }
+
+    private static FakeCopyLogicProvider copyLogicHost(GameTestHelper helper, ItemStack aggregate, int offset) {
+        var provider = new FakeCopyLogicProvider(helper.getLevel());
+        provider.setPattern(aggregate);
+        provider.connect(helper.absolutePos(FALLBACK_ENERGY.above(offset)), energyNode(helper));
+        return provider;
+    }
+
+    private static boolean holdsMarker(List<IPatternDetails> patterns) {
+        return patterns.stream().anyMatch(AggregatePatternMarkerDetails.class::isInstance);
+    }
+
+    private static void assertChildrenPublished(GameTestHelper helper, FakeCopyLogicProvider provider) {
+        helper.assertTrue(provider != null, "copy-logic host was not set up");
+        var grid = provider.mainNode().getGrid();
+        helper.assertTrue(grid != null, "copy-logic host is not on a grid");
+        var crafting = grid.getCraftingService();
+        for (var output : List.of(Items.OAK_PLANKS, Items.BIRCH_PLANKS)) {
+            var patterns = crafting.getCraftingFor(AEItemKey.of(output));
+            helper.assertTrue(patterns.size() == 1,
+                    "expected exactly one published child for " + output + ", got " + patterns);
+            helper.assertTrue(patterns.stream().noneMatch(AggregatePatternMarkerDetails.class::isInstance),
+                    "grid still publishes the aggregate marker for " + output);
+        }
+        var own = provider.ownPatterns();
+        helper.assertTrue(own.size() == 2 && !holdsMarker(own),
+                "host list was not rewritten to the children: " + own);
+    }
+
+    @GameTest(batch = "provider_compat", template = "empty", timeoutTicks = 200)
+    public static void fallbackPublishesChildrenForCopyLogicProvider(GameTestHelper helper) {
+        helper.setBlock(FALLBACK_ENERGY, appeng.core.definitions.AEBlocks.CREATIVE_ENERGY_CELL.block());
+        FakeCopyLogicProvider[] provider = new FakeCopyLogicProvider[1];
+        helper.startSequence()
+                .thenWaitUntil(() -> energyNode(helper))
+                .thenExecute(() -> provider[0] = copyLogicHost(helper, fallbackAggregate(helper, "fallback_publish"), 1))
+                .thenWaitUntil(() -> assertChildrenPublished(helper, provider[0]))
+                .thenExecute(() -> {
+                    var crafting = provider[0].mainNode().getGrid().getCraftingService();
+                    for (var output : List.of(Items.OAK_PLANKS, Items.BIRCH_PLANKS)) {
+                        var child = crafting.getCraftingFor(AEItemKey.of(output)).iterator().next();
+                        // Real dispatch path: the host's own contains check must accept the child.
+                        helper.assertTrue(provider[0].pushPattern(child, new appeng.api.stacks.KeyCounter[0]),
+                                "copy-logic host refused a child published by the fallback: " + child);
+                    }
+                    helper.assertTrue(provider[0].patternInputs().contains(AEItemKey.of(Items.BIRCH_LOG)),
+                            "host patternInputs were not filled with the children's inputs");
+                    helper.assertTrue(!io.github.langqi99.aeallpattern.compat.CompatReport.snapshot().unsupportedHosts()
+                                    .contains(FakeCopyLogicProvider.class.getName()),
+                            "copy-logic host was reported as unsupported");
+                    provider[0].destroy();
+                    AeAllPattern.LOGGER.info("FALLBACK_PUBLISH_COPY_LOGIC_PASSED");
+                })
+                .thenSucceed();
+    }
+
+    @GameTest(batch = "provider_compat", template = "empty", timeoutTicks = 300)
+    public static void fallbackRefreshesOnceAfterColdExpansion(GameTestHelper helper) {
+        helper.setBlock(FALLBACK_ENERGY, appeng.core.definitions.AEBlocks.CREATIVE_ENERGY_CELL.block());
+        boolean previousMode = AggregatePatternExpander.isSynchronous();
+        FakeCopyLogicProvider[] hosts = new FakeCopyLogicProvider[2];
+        int[] baseline = new int[2];
+        Runnable restore = () -> AggregatePatternExpander.setSynchronous(previousMode);
+        // The batch already runs cold; set it explicitly so the test holds outside the batch too.
+        // Every step restores the previous mode on failure, the last one on success.
+        helper.startSequence()
+                .thenWaitUntil(() -> energyNode(helper))
+                .thenExecute(guarded(restore, () -> {
+                    AggregatePatternExpander.setSynchronous(false);
+                    hosts[0] = copyLogicHost(helper, fallbackAggregate(helper, "fallback_cold_refresh"), 1);
+                    var deselected = fallbackAggregate(helper, "fallback_cold_deselected");
+                    deselected.set(ModDataComponents.AGGREGATE_PATTERN_SELECTION.get(), AggregatePatternSelection.NONE_ENABLED);
+                    hosts[1] = copyLogicHost(helper, deselected, 2);
+                    // Every mount of this tick happened synchronously; count refreshes from here.
+                    baseline[0] = hosts[0].availablePatternReads();
+                    baseline[1] = hosts[1].availablePatternReads();
+                    helper.assertTrue(holdsMarker(hosts[0].ownPatterns()),
+                            "cold expansion removed the marker before the completion refresh");
+                }))
+                .thenWaitUntil(() -> assertChildrenPublished(helper, hosts[0]))
+                .thenExecute(guarded(restore, () -> helper.assertTrue(
+                        hosts[0].availablePatternReads() - baseline[0] == 1,
+                        "expected exactly one refresh after the cold expansion, got "
+                                + (hosts[0].availablePatternReads() - baseline[0]))))
+                .thenIdle(100)
+                .thenExecute(guarded(restore, () -> {
+                    helper.assertTrue(hosts[0].availablePatternReads() - baseline[0] == 1,
+                            "completed aggregate kept refreshing its host");
+                    helper.assertTrue(hosts[1].availablePatternReads() == baseline[1],
+                            "fully deselected aggregate refreshed its host "
+                                    + (hosts[1].availablePatternReads() - baseline[1]) + " times");
+                    var crafting = hosts[1].mainNode().getGrid().getCraftingService();
+                    helper.assertTrue(!crafting.isCraftable(AEItemKey.of(Items.STONE)),
+                            "placeholder stand-in pattern reached the grid");
+                    // All children stay craftable after the refresh (D2: none lost).
+                    assertChildrenPublished(helper, hosts[0]);
+                    hosts[0].destroy();
+                    hosts[1].destroy();
+                    restore.run();
+                    AeAllPattern.LOGGER.info("FALLBACK_REFRESH_ONCE_PASSED");
+                }))
+                .thenSucceed();
+    }
+
+    @GameTest(batch = "provider_compat", template = "empty", timeoutTicks = 100)
+    public static void fallbackDisabledByConfigKeepsOldBehavior(GameTestHelper helper) {
+        helper.setBlock(FALLBACK_ENERGY, appeng.core.definitions.AEBlocks.CREATIVE_ENERGY_CELL.block());
+        helper.startSequence().thenWaitUntil(() -> energyNode(helper)).thenExecute(() -> {
+            FakeCopyLogicProvider provider;
+            // Mounting is synchronous, so the fallback is off only within this tick and never
+            // leaks into the other fallback tests of the batch. The real config option is not
+            // touched: its file watcher could reload the disabled value after the reset.
+            UniversalAggregatePublication.overrideEnabledForTests(false);
+            try {
+                provider = copyLogicHost(helper, fallbackAggregate(helper, "fallback_disabled"), 1);
+            } finally {
+                UniversalAggregatePublication.overrideEnabledForTests(null);
+            }
+            var crafting = provider.mainNode().getGrid().getCraftingService();
+            var published = crafting.getCraftingFor(AEItemKey.of(Items.OAK_PLANKS));
+            helper.assertTrue(published.size() == 1
+                            && published.iterator().next() instanceof AggregatePatternMarkerDetails,
+                    "disabled fallback must publish the single marker as before: " + published);
+            helper.assertTrue(!crafting.isCraftable(AEItemKey.of(Items.BIRCH_PLANKS)),
+                    "disabled fallback still published the other children");
+            helper.assertTrue(holdsMarker(provider.ownPatterns()) && provider.ownPatterns().size() == 1,
+                    "disabled fallback changed the host list: " + provider.ownPatterns());
+            provider.destroy();
+            AeAllPattern.LOGGER.info("FALLBACK_DISABLED_BY_CONFIG_PASSED");
+        }).thenSucceed();
+    }
+
+    /** Restores global test state when an assertion of a sequence step fails. */
+    private static Runnable guarded(Runnable restore, Runnable step) {
+        return () -> {
+            try {
+                step.run();
+            } catch (RuntimeException | Error failure) {
+                restore.run();
+                throw failure;
+            }
+        };
     }
 }

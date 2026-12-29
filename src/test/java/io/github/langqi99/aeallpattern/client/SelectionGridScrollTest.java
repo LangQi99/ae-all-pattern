@@ -47,4 +47,20 @@ class SelectionGridScrollTest {
         assertEquals(0, SelectionGridScroll.thumbOffset(0, 107, 12, 1024, 11, 6));
         assertEquals(107 - 12, SelectionGridScroll.thumbOffset(max, 107, 12, 1024, 11, 6));
     }
+
+    @Test
+    void requestedPageStartsAtTheTop() {
+        assertEquals(0, SelectionGridScroll.rowAfterResult(20, true, 1024, 11, 6));
+    }
+
+    @Test
+    void refreshedPageKeepsTheRow() {
+        // The server re-sends the current page after every tile click.
+        assertEquals(20, SelectionGridScroll.rowAfterResult(20, false, 1024, 11, 6));
+    }
+
+    @Test
+    void refreshedPageWithFewerEntriesClampsTheRow() {
+        assertEquals(6, SelectionGridScroll.rowAfterResult(20, false, 100, 11, 4));
+    }
 }

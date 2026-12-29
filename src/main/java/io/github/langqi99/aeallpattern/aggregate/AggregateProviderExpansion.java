@@ -17,9 +17,12 @@ import net.minecraft.world.level.Level;
  * right before they publish their list so every child gets added as well.</p>
  *
  * <p>Expansion goes through the scheduled path: a cold aggregate is spread across ticks and the
- * host's refresh runs again once the complete list is ready. Callers that are already running
- * because of that callback must pass {@code null} as the completion callback, otherwise an
- * aggregate whose children are all deselected would reschedule itself forever.</p>
+ * host's refresh runs again once the complete list is ready. Callers pass their refresh callback
+ * on every run, re-runs included (completion callback, post-reload provider refresh): a re-run
+ * that meets a cold cache, e.g. after a recipe reload, must still be refreshed once that new
+ * expansion completes. The completion re-run does not reschedule: callbacks only fire later
+ * from the server tick, after the result is cached, and a cached (complete) result, empty or
+ * not, never registers one.</p>
  */
 public final class AggregateProviderExpansion {
     private AggregateProviderExpansion() {
@@ -28,8 +31,8 @@ public final class AggregateProviderExpansion {
     /**
      * Publishes every child of every aggregate pattern held in {@code inventory}.
      *
-     * @param onCompletion re-runs the host refresh when a cold expansion finishes; {@code null}
-     *                     during the re-run itself so the host cannot loop on itself
+     * @param onCompletion re-runs the host refresh when a cold expansion finishes; pass it on
+     *                     re-runs too (see the class comment)
      * @param sink         receives every expanded child
      * @return {@code true} when the aggregate is still expanding (the list is incomplete)
      */

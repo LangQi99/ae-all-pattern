@@ -1,5 +1,36 @@
 # Changelog
 
+## 0.2.12-beta.1 - 2026-12-29
+
+For NeoForge this release brings everything that 0.2.9 to 0.2.12 added on 1.20.1; 0.2.9 to 0.2.11 never existed for NeoForge.
+
+- Finish running crafting jobs before updating: aggregate patterns whose leading ingredient changes get a new definition, and a running job can lose its pattern. With AE2 19.2.17 and 19.2.18 the same goes for patterns whose result carries components. Saved patterns, selections and catalogs stay valid.
+- Network protocol 7 (0.2.8 had 3): update clients and servers together.
+- Going back to 0.2.8 keeps the patterns, and recipes you switched off by hand stay off (up to 4096 recipe ids are stored for it). Rules, options of single recipes and chosen ingredients are lost for patterns that 0.2.8 loads and saves, and recipe set rules do not apply there. Take patterns that you used or changed out of ME storage first: 0.2.8 can only show them there as AE2's "Missing Content" until the newer version is back.
+- Aggregate patterns: new **Rules** tab. A rule matches recipes by search query and either excludes them or gives them their own encoding options; right-clicking a tile sets options for that recipe alone. Manual pins beat rules, rules also cover recipes added by a later reload or pack update, and each pattern holds up to 32 rules. The existing selection of saved patterns is carried over into pins.
+- Aggregate patterns lead with a sensible ingredient when a recipe accepts several. The new config list `aggregatePattern.ingredientPreference` (mod IDs or item IDs, default `["minecraft"]`) replaces the alphabetical choice (LangQi99/ae-all-pattern#53).
+- Choose an ingredient in the pattern itself: right-click a recipe in the management screen, click an ingredient that allows several items and pick one, for this recipe or for the whole pattern. The choice is saved in the pattern item and beats the config list.
+- Three optional recipe set rules per pattern (all off by default): "Reversible recipes" (Off / Keep compressing / Drop both, also for recipes that accept several block variants), "Merge duplicate recipes" and "Skip recipes with hidden items" (JEI scans only). Pattern Linker and packaged-machine bindings do not apply them yet (LangQi99/ae-all-pattern#40, LangQi99/ae-all-pattern#39).
+- Large patterns with such a rule expand in the background after `/reload` or a restart instead of stalling the server; they cannot be ordered for a moment.
+- New button to the left of AE's crafting confirmation: when an order cannot be crafted, it shows one sentence instead of the list of missing ingredients. It is off by default and every player sets it for themselves (`craftConfirm.shortMissingMessage` in `aeallpattern-client.toml`).
+- ExtendedAE Plus (1.5.5 and newer) Smart Doubling can group aggregate crafts into a single batch when all providers holding the pattern allow it.
+- Aggregate patterns now publish through a universal fallback for unknown pattern providers (`universalProviderFallback`), are accepted by MEGA pattern providers, and work with ExtendedAE Plus super assembler matrices. Compatibility failures are logged once and listed by `/aeallpattern status`.
+- mae2 and ExtendedAE Plus keep syncing their pattern lists.
+- Mekanism: the Linker now binds the Combiner, the Precision Sawmill and their factories, and accepts Mekanism Extras factories for every supported operation.
+- Linker: each linker has two new settings, "Max/tick" (1-64) and "Interval" (1-40 ticks). Smart batching keeps its ramp per recipe.
+- Linker: machines with the same recipe share a request, the 64-craft limit is now per machine, a finished machine releases its craft at once, and auto-return moves several output stacks per tick. A TPS governor slows Linker work when the TPS stays below `throttleMinTps`.
+- Aggregate search: `*` works as a wildcard in tags, for example `$*/copper`.
+- Fix recipes that were switched off being published again after a restart, for example with KubeJS. A catalog that is empty or cannot be read no longer drops them either.
+- Fix a crash and missing recipes when a pattern reports an empty (`null`) input candidate (LangQi99/ae-all-pattern#52).
+- Fix a crash at the start without JEI, also when EMI is installed without TooManyRecipeViewers. Scanning a machine still needs JEI, or EMI together with TooManyRecipeViewers.
+- Fix the All Pattern Linker and the Tianshu Pattern Router dropping nothing when mined: a pickaxe now gives the block back.
+- Machine scans with JEI keep the data of ingredients such as potions. When an item tag held exactly the scanned items, the pattern asked for new ones without that data. Patterns saved with such a tag repair themselves.
+- Fix a server crash after a machine scan that contains an item the game cannot save, for example block data without an id. Such recipes are left out, and the server log says how many.
+- "Ignore output NBT/components", which is on by default, now also works with AE2 19.2.17 and 19.2.18. These two versions report the wrong way round whether an item carries components, so the option had no effect there.
+- Restore Aggregate Pattern recipes in ME Packaging Providers after a restart or chunk reload, and update loaded providers when a catalog is replaced.
+- World-entry rescans use the same workstation mapping as a first scan and keep the saved catalog when the recipe viewer cannot find or read the machine's recipes.
+- Robustness and performance: recipe-viewer scans no longer read game state off-thread, a failing EMI scan no longer crashes the client, uploads are limited per player, and several hot paths are cached. A broken packet can no longer make the server reserve gigabytes of memory.
+
 ## 0.2.8 - 2026-10-28
 
 - Restore output-only Aggregate Pattern search by default, with separate Outputs, Inputs and All controls. Search and bulk selection apply across the complete catalog (Issue #24).

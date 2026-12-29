@@ -45,8 +45,18 @@ public final class PatternLinkerBlockEntity extends AENetworkedBlockEntity imple
     private final VirtualCraftingProvider craftingProvider;
     private AggregatePatternOptions patternOptions = AggregatePatternOptions.DEFAULT;
     private LinkerOperationOptions operationOptions = LinkerOperationOptions.DEFAULT;
+    private LinkerDispatchSettings dispatchSettings = LinkerDispatchSettings.DEFAULT;
 
     public LinkerOperationOptions getOperationOptions() { return operationOptions; }
+
+    public LinkerDispatchSettings getDispatchSettings() { return dispatchSettings; }
+
+    public void setDispatchSettings(LinkerDispatchSettings settings) {
+        if (!dispatchSettings.equals(settings)) {
+            dispatchSettings = settings;
+            saveChanges();
+        }
+    }
 
     public void setOperationOptions(LinkerOperationOptions options) {
         if (!operationOptions.equals(options)) {
@@ -144,6 +154,7 @@ public final class PatternLinkerBlockEntity extends AENetworkedBlockEntity imple
         operationOptions = tag.contains(OPERATIONS_TAG)
                 ? LinkerOperationOptions.fromFlags(tag.getInt(OPERATIONS_TAG))
                 : LinkerOperationOptions.DEFAULT;
+        dispatchSettings = LinkerDispatchSettings.load(tag);
         patternOptions = tag.contains(OPTIONS_TAG)
                 ? AggregatePatternOptions.fromFlags(tag.getInt(OPTIONS_TAG))
                 : AggregatePatternOptions.DEFAULT;
@@ -158,6 +169,7 @@ public final class PatternLinkerBlockEntity extends AENetworkedBlockEntity imple
         }
         tag.putInt(OPTIONS_TAG, patternOptions.flags());
         tag.putInt(OPERATIONS_TAG, operationOptions.flags());
+        dispatchSettings.save(tag);
         incomingBuffer.save(tag, registries);
     }
 

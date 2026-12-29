@@ -14,7 +14,8 @@
 - 使用语义版本 tag，例如 `v0.1.0`。
 - Release notes 写用户可见变化、兼容矩阵、升级注意和已知限制。
 - 文件名包含 MC 与 loader。
-- 如果同一 Release 放多个 MC 版本，分别标明依赖，不把一个 JAR 标为 universal。
+- 每个 Release 都同时包含 Forge 与 NeoForge 两个 JAR 和一个 `SHA256SUMS`，分别标明依赖，不把一个 JAR 标为 universal。
+- tag 打在 `mc/1.20.1` 上，发布说明写明两个分支各自的 commit SHA。
 
 ## Modrinth / CurseForge
 

@@ -7,7 +7,6 @@ import com.mojang.serialization.codecs.RecordCodecBuilder;
 import io.github.langqi99.aeallpattern.recipe.RecipeSnapshot;
 import java.util.List;
 import java.util.Objects;
-
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.resources.ResourceLocation;
@@ -21,7 +20,8 @@ public record AggregateRecipe(
         List<AggregateInputSlot> inputSlots,
         List<GenericStack> outputs,
         int probabilisticOutputMask,
-        int processingTicks) {
+        int processingTicks,
+        boolean hiddenIngredients) {
     public static final int MAX_INPUTS = 81;
     public static final int MAX_OUTPUTS = 27;
     public static final int MAX_TOTAL_INPUT_ALTERNATIVES = Integer.MAX_VALUE;
@@ -42,7 +42,8 @@ public record AggregateRecipe(
             OUTPUTS_CODEC.fieldOf("outputs").forGetter(AggregateRecipe::outputs),
             Codec.INT.optionalFieldOf("probabilistic_output_mask", 0)
                     .forGetter(AggregateRecipe::probabilisticOutputMask),
-            Codec.INT.optionalFieldOf("processing_ticks", 1).forGetter(AggregateRecipe::processingTicks)
+            Codec.INT.optionalFieldOf("processing_ticks", 1).forGetter(AggregateRecipe::processingTicks),
+            Codec.BOOL.optionalFieldOf("hidden_ingredients", false).forGetter(AggregateRecipe::hiddenIngredients)
     ).apply(instance, AggregateRecipe::new));
     public static final StreamCodec<RegistryFriendlyByteBuf, AggregateRecipe> STREAM_CODEC = StreamCodec.of(
             AggregateRecipe::encode, AggregateRecipe::decode);
@@ -61,6 +62,19 @@ public record AggregateRecipe(
         processingTicks = Math.max(1, processingTicks);
     }
 
+    /** Compatibility constructor for callers that do not provide the hidden-ingredient mark. */
+    public AggregateRecipe(
+            String patternId,
+            ResourceLocation recipeId,
+            AggregatePatternKind kind,
+            List<GenericStack> inputs,
+            List<AggregateInputSlot> inputSlots,
+            List<GenericStack> outputs,
+            int probabilisticOutputMask,
+            int processingTicks) {
+        this(patternId, recipeId, kind, inputs, inputSlots, outputs, probabilisticOutputMask, processingTicks, false);
+    }
+
     /** Compatibility constructor for callers that do not provide probability metadata. */
     public AggregateRecipe(
             String patternId,
@@ -70,7 +84,7 @@ public record AggregateRecipe(
             List<AggregateInputSlot> inputSlots,
             List<GenericStack> outputs,
             int processingTicks) {
-        this(patternId, recipeId, kind, inputs, inputSlots, outputs, 0, processingTicks);
+        this(patternId, recipeId, kind, inputs, inputSlots, outputs, 0, processingTicks, false);
     }
 
     /** Compatibility constructor for existing processing-only callers and saved data. */
@@ -81,7 +95,7 @@ public record AggregateRecipe(
             List<GenericStack> inputs,
             List<GenericStack> outputs,
             int processingTicks) {
-        this(patternId, recipeId, kind, inputs, List.of(), outputs, 0, processingTicks);
+        this(patternId, recipeId, kind, inputs, List.of(), outputs, 0, processingTicks, false);
     }
 
     /** Compatibility constructor for existing processing-only callers and saved data. */
@@ -91,7 +105,7 @@ public record AggregateRecipe(
             List<GenericStack> inputs,
             List<GenericStack> outputs,
             int processingTicks) {
-        this(patternId, recipeId, AggregatePatternKind.PROCESSING, inputs, List.of(), outputs, 0, processingTicks);
+        this(patternId, recipeId, AggregatePatternKind.PROCESSING, inputs, List.of(), outputs, 0, processingTicks, false);
     }
 
     public static AggregateRecipe from(RecipeSnapshot snapshot) {
@@ -108,7 +122,26 @@ public record AggregateRecipe(
                 slots,
                 List.of(Objects.requireNonNull(GenericStack.fromItemStack(snapshot.output()))),
                 0,
-                snapshot.processingTicks());
+                snapshot.processingTicks(),
+                false);
+    }
+
+    public AggregateRecipe withHiddenIngredients(boolean hidden) {
+        return new AggregateRecipe(patternId, recipeId, kind, inputs, inputSlots, outputs,
+                probabilisticOutputMask, processingTicks, hidden);
+    }
+
+    /** The same recipe under another pattern id. */
+    AggregateRecipe withPatternId(String id) {
+        return new AggregateRecipe(id, recipeId, kind, inputs, inputSlots, outputs,
+                probabilisticOutputMask, processingTicks, hiddenIngredients);
+    }
+
+    /** The same recipe with other input candidates; the pattern id keeps identifying it. */
+    public AggregateRecipe withInputSlots(List<AggregateInputSlot> slots) {
+        return new AggregateRecipe(patternId, recipeId, kind,
+                slots.stream().map(AggregateInputSlot::primary).toList(), slots, outputs,
+                probabilisticOutputMask, processingTicks, hiddenIngredients);
     }
 
     public boolean isProbabilisticOutput(int index) {
@@ -171,6 +204,7 @@ public record AggregateRecipe(
         recipe.outputs.forEach(stack -> GenericStack.STREAM_CODEC.encode(buffer, stack));
         buffer.writeVarInt(recipe.probabilisticOutputMask);
         buffer.writeVarInt(recipe.processingTicks());
+        buffer.writeBoolean(recipe.hiddenIngredients);
     }
 
     private static AggregateRecipe decode(RegistryFriendlyByteBuf buffer) {
@@ -184,10 +218,11 @@ public record AggregateRecipe(
         List<GenericStack> outputs = java.util.stream.IntStream.range(0, outputCount)
                 .mapToObj(index -> GenericStack.STREAM_CODEC.decode(buffer)).toList();
         int probabilisticOutputMask = buffer.readVarInt();
+        int processingTicks = buffer.readVarInt();
         return new AggregateRecipe(
                 patternId, recipeId, kind,
                 inputSlots.stream().map(AggregateInputSlot::primary).toList(),
-                inputSlots, outputs, probabilisticOutputMask, buffer.readVarInt());
+                inputSlots, outputs, probabilisticOutputMask, processingTicks, buffer.readBoolean());
     }
 
     private static int checkedCount(int count, int maximum, String name) {
@@ -223,6 +258,7 @@ public record AggregateRecipe(
         }
         size += varIntSize(probabilisticOutputMask);
         size += varIntSize(processingTicks);
+        size += 1; // hidden-ingredient mark
         return size;
     }
 

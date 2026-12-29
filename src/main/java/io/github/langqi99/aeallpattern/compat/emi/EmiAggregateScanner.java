@@ -8,6 +8,7 @@ import dev.emi.emi.api.stack.*;
 import dev.nolij.toomanyrecipeviewers.impl.ingredient.TMRVStack;
 import io.github.langqi99.aeallpattern.aggregate.*;
 import io.github.langqi99.aeallpattern.AeAllPattern;
+import io.github.langqi99.aeallpattern.client.AggregateStartupRefreshService;
 import io.github.langqi99.aeallpattern.client.ClientRecipeMachineResolver;
 import io.github.langqi99.aeallpattern.client.ClientJeiAggregateScanner;
 import io.github.langqi99.aeallpattern.compat.mekanism.RotaryCondensentratorSupport;
@@ -15,7 +16,6 @@ import io.github.langqi99.aeallpattern.recipe.RecipeFingerprint;
 import io.netty.buffer.Unpooled;
 import java.lang.reflect.Method;
 import java.util.*;
-import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicBoolean;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.*;
@@ -26,15 +26,49 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.*;
 import net.minecraft.world.level.block.*;
 import net.minecraft.world.level.material.Fluid;
+import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.fluids.FluidStack;
 import net.neoforged.neoforge.network.connection.ConnectionType;
 
 public final class EmiAggregateScanner {
+    /**
+     * Converting an EMI recipe reads {@code EmiIngredient.getEmiStacks()}, which resolves tags
+     * lazily and races with {@code /reload} off-thread. Conversion therefore runs on the client
+     * thread, spread over ticks with the same per-tick budget as the JEI scan.
+     */
+    private static final long SCAN_BUDGET_NANOS = 2_500_000L;
     private static final AtomicBoolean RUNNING = new AtomicBoolean();
+    /** Client thread only. */
+    private static ScanJob activeJob;
     private EmiAggregateScanner() {}
 
     public static boolean isBusy() {
         return RUNNING.get();
+    }
+
+    /** Client tick pump: advances the active scan within the per-tick budget. */
+    public static void onClientTick(ClientTickEvent.Post event) {
+        ScanJob job = activeJob;
+        if (job == null) return;
+        if (Minecraft.getInstance().level == null) {
+            activeJob = null;
+            RUNNING.set(false);
+            return;
+        }
+        if (!job.step()) return;
+        activeJob = null;
+        try {
+            job.finish();
+        } catch (RuntimeException error) {
+            // Never let a failed upload crash the client tick; a refresh must not stall the queue.
+            AeAllPattern.LOGGER.warn("EMI aggregate scan for {} failed to finish", job.catalystId, error);
+            if (job.replacementLibraryId != null) {
+                AggregateStartupRefreshService.skipCurrent(job.replacementLibraryId, job.catalystId,
+                        "the EMI scan could not be uploaded");
+            }
+        } finally {
+            RUNNING.set(false);
+        }
     }
 
     public static boolean scan(BlockPos pos) {
@@ -62,13 +96,17 @@ public final class EmiAggregateScanner {
         List<EmiRecipe> candidates = selected.stream()
                 .flatMap(category -> manager.getRecipes(category).stream())
                 .toList();
-        if (candidates.isEmpty() || !RUNNING.compareAndSet(false, true)) return false;
+        if (candidates.isEmpty()) return false;
+        if (!RUNNING.compareAndSet(false, true)) {
+            // Already scanning: swallow the click instead of starting a second scan via JEI.
+            show("message.aeallpattern.generator.scan_busy");
+            return true;
+        }
         var connection = minecraft.getConnection();
         if (connection == null) { RUNNING.set(false); return true; }
         ResourceLocation catalystId = BuiltInRegistries.BLOCK.getKey(block);
-        CompletableFuture.runAsync(() -> buildAndSend(machinePos, catalystId, block.getDescriptionId(), null,
-                candidates, connection.registryAccess(), connection.getConnectionType()))
-                .whenComplete((ignored, error) -> RUNNING.set(false));
+        activeJob = new ScanJob(machinePos, catalystId, block.getDescriptionId(), null, candidates,
+                connection.registryAccess(), connection.getConnectionType());
         return true;
     }
 
@@ -85,11 +123,15 @@ public final class EmiAggregateScanner {
         if (RotaryCondensentratorSupport.isRotaryCondensentrator(entry.catalystId())) {
             // The rotary direction is live machine state; a position-less refresh cannot read it.
             // Leaving the catalog untouched keeps the direction chosen when it was generated.
+            AggregateStartupRefreshService.skipCurrent(entry.libraryId(), entry.catalystId(),
+                    "the direction of the machine cannot be read without its position");
             return true;
         }
         if (!entry.variant().isEmpty()) {
             // A machine-state variant (for example a selectable operating mode) cannot be read by a
             // position-less refresh, so the catalog keeps the state it was generated with.
+            AggregateStartupRefreshService.skipCurrent(entry.libraryId(), entry.catalystId(),
+                    "the mode of the machine cannot be read without its position");
             return true;
         }
         if (!RUNNING.compareAndSet(false, true)) {
@@ -97,11 +139,13 @@ public final class EmiAggregateScanner {
         }
         try {
             Block block = BuiltInRegistries.BLOCK.get(entry.catalystId());
-            ItemStack machine = block == null ? ItemStack.EMPTY : block.asItem().getDefaultInstance();
+            ItemStack machine = block == null
+                    ? ItemStack.EMPTY : ClientRecipeMachineResolver.recipeViewerCatalyst(block);
             if (machine.isEmpty()
                     || (block == Blocks.AIR
                             && !entry.catalystId().equals(BuiltInRegistries.BLOCK.getKey(Blocks.AIR)))) {
-                ClientJeiAggregateScanner.uploadRefresh(List.of(), entry);
+                AggregateStartupRefreshService.skipCurrent(entry.libraryId(), entry.catalystId(),
+                        "the machine block is unknown on this client");
                 RUNNING.set(false);
                 return true;
             }
@@ -129,10 +173,9 @@ public final class EmiAggregateScanner {
                 return false;
             }
             var connection = minecraft.getConnection();
-            CompletableFuture.runAsync(() -> buildAndSend(
+            activeJob = new ScanJob(
                     BlockPos.ZERO, entry.catalystId(), entry.machineTranslationKey(), entry.libraryId(),
-                    candidates, connection.registryAccess(), connection.getConnectionType()))
-                    .whenComplete((ignored, error) -> RUNNING.set(false));
+                    candidates, connection.registryAccess(), connection.getConnectionType());
             return true;
         } catch (RuntimeException error) {
             RUNNING.set(false);
@@ -141,51 +184,77 @@ public final class EmiAggregateScanner {
         }
     }
 
-    private static void buildAndSend(
-            BlockPos pos, ResourceLocation catalystId, String machineName, UUID replacementLibraryId,
-            List<EmiRecipe> candidates, RegistryAccess registries, ConnectionType connectionType) {
-        List<AggregateRecipe> recipes = new ArrayList<>();
-        Set<String> ids = new HashSet<>();
-        int rejected = 0;
-        int encodingFailed = 0;
-        RuntimeException firstError = null;
-        for (EmiRecipe recipe : candidates) {
-            try {
-                Optional<AggregateRecipe> converted = toAggregate(recipe, ids);
-                if (converted.isEmpty()) {
-                    rejected++;
-                } else if (canEncode(converted.orElseThrow(), registries, connectionType)) {
-                    recipes.add(converted.orElseThrow());
-                } else {
-                    encodingFailed++;
-                }
-            } catch (RuntimeException error) {
-                rejected++;
-                if (firstError == null) firstError = error;
-            }
+    /** One scan, converted on the client thread a few recipes per tick. */
+    private static final class ScanJob {
+        private final BlockPos pos;
+        private final ResourceLocation catalystId;
+        private final String machineName;
+        private final UUID replacementLibraryId;
+        private final List<EmiRecipe> candidates;
+        private final RegistryAccess registries;
+        private final ConnectionType connectionType;
+        private final List<AggregateRecipe> recipes = new ArrayList<>();
+        private final Set<String> ids = new HashSet<>();
+        private int cursor;
+        private int rejected;
+        private int encodingFailed;
+        private RuntimeException firstError;
+
+        private ScanJob(BlockPos pos, ResourceLocation catalystId, String machineName, UUID replacementLibraryId,
+                List<EmiRecipe> candidates, RegistryAccess registries, ConnectionType connectionType) {
+            this.pos = pos;
+            this.catalystId = catalystId;
+            this.machineName = machineName;
+            this.replacementLibraryId = replacementLibraryId;
+            this.candidates = candidates;
+            this.registries = registries;
+            this.connectionType = connectionType;
         }
-        AeAllPattern.LOGGER.info(
-                "EMI aggregate scan {}: candidates={}, accepted={}, rejected={}, encodingFailed={}",
-                catalystId, candidates.size(), recipes.size(), rejected, encodingFailed, firstError);
-        if (recipes.isEmpty()) {
-            Minecraft.getInstance().execute(() -> {
+
+        /** Converts recipes until the tick budget is spent; true once every candidate was read. */
+        private boolean step() {
+            long deadline = System.nanoTime() + SCAN_BUDGET_NANOS;
+            while (cursor < candidates.size()) {
+                EmiRecipe recipe = candidates.get(cursor++);
+                try {
+                    Optional<AggregateRecipe> converted = toAggregate(recipe, ids);
+                    if (converted.isEmpty()) {
+                        rejected++;
+                    } else if (canEncode(converted.orElseThrow(), registries, connectionType)) {
+                        recipes.add(converted.orElseThrow());
+                    } else {
+                        encodingFailed++;
+                    }
+                } catch (RuntimeException error) {
+                    rejected++;
+                    if (firstError == null) firstError = error;
+                }
+                if (System.nanoTime() >= deadline) break;
+            }
+            return cursor >= candidates.size();
+        }
+
+        private void finish() {
+            AeAllPattern.LOGGER.info(
+                    "EMI aggregate scan {}: candidates={}, accepted={}, rejected={}, encodingFailed={}",
+                    catalystId, candidates.size(), recipes.size(), rejected, encodingFailed, firstError);
+            if (recipes.isEmpty()) {
                 if (replacementLibraryId == null) {
                     show("message.aeallpattern.generator.no_item_recipes");
                 } else {
-                    ClientJeiAggregateScanner.uploadRefresh(
-                            List.of(), replacementLibraryId, catalystId, machineName);
+                    AggregateStartupRefreshService.skipCurrent(replacementLibraryId, catalystId,
+                            "none of the recipes EMI listed could be read");
                 }
-            });
-            return;
-        }
-        Minecraft.getInstance().execute(() -> {
+                return;
+            }
+            List<AggregateRecipe> frozen = List.copyOf(recipes);
             if (replacementLibraryId == null) {
-                ClientJeiAggregateScanner.upload(recipes, pos, machineName, catalystId);
+                ClientJeiAggregateScanner.upload(frozen, pos, machineName, catalystId);
             } else {
                 ClientJeiAggregateScanner.uploadRefresh(
-                        recipes, replacementLibraryId, catalystId, machineName);
+                        frozen, replacementLibraryId, catalystId, machineName);
             }
-        });
+        }
     }
 
     private static boolean canEncode(AggregateRecipe recipe, RegistryAccess registries, ConnectionType type) {

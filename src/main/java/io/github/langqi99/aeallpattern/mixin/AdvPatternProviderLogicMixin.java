@@ -9,6 +9,7 @@ import io.github.langqi99.aeallpattern.AeAllPattern;
 import io.github.langqi99.aeallpattern.aggregate.AggregatePatternMarkerDetails;
 import io.github.langqi99.aeallpattern.aggregate.AggregateProviderExpansion;
 import io.github.langqi99.aeallpattern.aggregate.AggregateProviderRefreshService;
+import io.github.langqi99.aeallpattern.compat.CompatLog;
 import io.github.langqi99.aeallpattern.util.Reflect;
 import java.util.List;
 import java.util.Set;
@@ -36,8 +37,6 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  */
 @Mixin(targets = "net.pedroksl.advanced_ae.common.logic.AdvPatternProviderLogic", remap = false)
 public abstract class AdvPatternProviderLogicMixin {
-    @Unique private boolean aeallpattern$rerunning;
-
     @Inject(method = "updatePatterns",
             at = @At(value = "INVOKE",
                     target = "Lappeng/api/networking/crafting/ICraftingProvider;"
@@ -69,14 +68,14 @@ public abstract class AdvPatternProviderLogicMixin {
             Set<AEKey> patternInputs = Reflect.field(self, "patternInputs", Set.class);
             Set<AEKey> outputCache = Reflect.field(self, "outputCache", Set.class);
 
-            Runnable rerun = aeallpattern$rerunning ? null : this::aeallpattern$rerunUpdatePatterns;
+            Runnable rerun = this::aeallpattern$rerunUpdatePatterns;
             boolean pending = AggregateProviderExpansion.expandSlots(
                     inventory, level, rerun, pattern -> publish(pattern, patterns, watcher, patternInputs, outputCache));
             if (pending) {
                 AeAllPattern.LOGGER.debug("Advanced AE pattern provider: scheduled aggregate expansion pending");
             }
         } catch (RuntimeException error) {
-            AeAllPattern.LOGGER.debug("Could not expand aggregate patterns for an Advanced AE provider", error);
+            CompatLog.warnOnce(getClass(), "Could not expand aggregate patterns for an Advanced AE provider", error);
         }
     }
 
@@ -100,6 +99,7 @@ public abstract class AdvPatternProviderLogicMixin {
         if (patternInputs != null) {
             for (IPatternDetails.IInput input : pattern.getInputs()) {
                 for (GenericStack possible : input.getPossibleInputs()) {
+                    if (possible == null) continue;
                     patternInputs.add(possible.what().dropSecondary());
                 }
             }
@@ -117,7 +117,7 @@ public abstract class AdvPatternProviderLogicMixin {
             Object blockEntity = Reflect.invoke(host, "getBlockEntity");
             return blockEntity instanceof BlockEntity entity ? entity.getLevel() : null;
         } catch (ReflectiveOperationException | RuntimeException error) {
-            AeAllPattern.LOGGER.debug("Could not resolve the level of an Advanced AE provider", error);
+            CompatLog.warnOnce(getClass(), "Could not resolve the level of an Advanced AE provider", error);
             return null;
         }
     }
@@ -125,15 +125,12 @@ public abstract class AdvPatternProviderLogicMixin {
     /** Re-runs the host refresh so the completed scheduled expansion gets published. */
     @Unique
     private void aeallpattern$rerunUpdatePatterns() {
-        aeallpattern$rerunning = true;
         try {
             java.lang.reflect.Method method = ((Object) this).getClass().getMethod("updatePatterns");
             method.setAccessible(true);
             method.invoke(this);
         } catch (ReflectiveOperationException | RuntimeException error) {
-            AeAllPattern.LOGGER.debug("Could not re-run Advanced AE updatePatterns", error);
-        } finally {
-            aeallpattern$rerunning = false;
+            CompatLog.warnOnce(getClass(), "Could not re-run Advanced AE updatePatterns", error);
         }
     }
 }

@@ -3,12 +3,13 @@ package io.github.langqi99.aeallpattern.mixin;
 import appeng.api.crafting.IPatternDetails;
 import appeng.api.inventories.InternalInventory;
 import appeng.blockentity.crafting.IMolecularAssemblerSupportedPattern;
-import io.github.langqi99.aeallpattern.AeAllPattern;
 import io.github.langqi99.aeallpattern.aggregate.AggregatePatternMarkerDetails;
 import io.github.langqi99.aeallpattern.aggregate.AggregateProviderExpansion;
+import io.github.langqi99.aeallpattern.compat.CompatLog;
 import io.github.langqi99.aeallpattern.util.Reflect;
 import java.util.List;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.entity.BlockEntity;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
@@ -19,8 +20,6 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 @Mixin(targets = "com.glodblock.github.extendedae.common.tileentities.matrix.TileAssemblerMatrixPattern",
         remap = false)
 public abstract class ExtendedAeAssemblerMatrixPatternMixin {
-    @Unique private boolean aeallpattern$rerunning;
-
     @Inject(method = "updatePatterns",
             at = @At(value = "INVOKE",
                     target = "Lappeng/api/networking/crafting/ICraftingProvider;"
@@ -30,33 +29,30 @@ public abstract class ExtendedAeAssemblerMatrixPatternMixin {
     @SuppressWarnings("unchecked")
     private void aeallpattern$expandAggregatePatterns(CallbackInfo callback) {
         try {
-            Level level = (Level) Reflect.invoke(this, "getLevel");
+            Level level = ((Object) this) instanceof BlockEntity entity ? entity.getLevel() : null;
             List<IPatternDetails> patterns = Reflect.field(this, "patterns", List.class);
             InternalInventory inventory = Reflect.field(this, "patternInventory", InternalInventory.class);
             if (level == null || patterns == null || inventory == null) {
                 return;
             }
             patterns.removeIf(AggregatePatternMarkerDetails.class::isInstance);
-            Runnable rerun = aeallpattern$rerunning ? null : this::aeallpattern$rerunUpdatePatterns;
+            Runnable rerun = this::aeallpattern$rerunUpdatePatterns;
             AggregateProviderExpansion.expandSlots(inventory, level, rerun, pattern -> {
                 if (pattern instanceof IMolecularAssemblerSupportedPattern) {
                     patterns.add(pattern);
                 }
             });
-        } catch (ReflectiveOperationException | RuntimeException error) {
-            AeAllPattern.LOGGER.debug("Could not expand assembler-matrix aggregate patterns", error);
+        } catch (RuntimeException error) {
+            CompatLog.warnOnce(getClass(), "Could not expand assembler-matrix aggregate patterns", error);
         }
     }
 
     @Unique
     private void aeallpattern$rerunUpdatePatterns() {
-        aeallpattern$rerunning = true;
         try {
             Reflect.invoke(this, "updatePatterns");
         } catch (ReflectiveOperationException | RuntimeException error) {
-            AeAllPattern.LOGGER.debug("Could not refresh assembler-matrix patterns", error);
-        } finally {
-            aeallpattern$rerunning = false;
+            CompatLog.warnOnce(getClass(), "Could not refresh assembler-matrix patterns", error);
         }
     }
 }

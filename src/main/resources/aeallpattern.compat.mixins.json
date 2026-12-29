@@ -1,0 +1,35 @@
+{
+  "required": false,
+  "minVersion": "0.8",
+  "package": "io.github.langqi99.aeallpattern.mixin",
+  "plugin": "io.github.langqi99.aeallpattern.mixin.AeAllPatternMixinPlugin",
+  "compatibilityLevel": "JAVA_21",
+  "mixins": [
+    "Ae2csMirrorPatternProviderLogicMixin",
+    "Ae2csIntegratedInterfaceLogicMixin",
+    "compat.useless.AdvancedAlloyFurnaceAeManagerMixin",
+    "PackagedAutoPackagingProviderBlockEntityMixin",
+    "PackagedAutoPackagingProviderItemHandlerMixin",
+    "ECOCraftingPatternBusBlockEntityMixin",
+    "ECOCraftingPatternBusCatalogMixin",
+    "compat.useless.MePatternAssemblyBlockEntityMixin",
+    "MatrixPatternStorageBlockEntityMixin",
+    "ExtendedAeAssemblerMatrixPatternMixin",
+    "ExtendedAeAssemblerMatrixFilterMixin",
+    "ExtendedAePlusAssemblerMatrixFilterMixin",
+    "ExtendedAePlusSuperAssemblerMatrixMixin",
+    "ExtendedAePlusAggregateCalculationMixin",
+    "ExtendedAePlusAggregateProvidersMixin",
+    "ExtendedAePlusAggregatePushMixin",
+    "ExtendedAePlusAdvAggregatePushMixin",
+    "PigmeePatternProviderBlockEntityMixin",
+    "AdvPatternProviderLogicMixin",
+    "AdvPatternEncoderMenuMixin",
+    "StablePatternProviderLogicMixin",
+    "OverloadedProviderPatternCatalogMixin",
+    "MegaPatternProviderBlockMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 0
+  }
+}

@@ -2,12 +2,20 @@ package io.github.langqi99.aeallpattern.mixin.client;
 
 import appeng.client.gui.AEBaseScreen;
 import appeng.client.gui.Icon;
+import appeng.client.gui.me.crafting.CraftConfirmTableRenderer;
 import appeng.client.gui.style.ScreenStyle;
 import appeng.client.gui.widgets.AETextField;
 import appeng.client.gui.widgets.ITooltip;
 import appeng.client.gui.me.crafting.CraftConfirmScreen;
 import appeng.menu.me.crafting.CraftConfirmMenu;
 import appeng.api.stacks.GenericStack;
+import appeng.menu.me.crafting.CraftingPlanSummary;
+import appeng.menu.me.crafting.CraftingPlanSummaryEntry;
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
+import io.github.langqi99.aeallpattern.client.ShortMissingButton;
+import io.github.langqi99.aeallpattern.client.ShortMissingMessage;
+import io.github.langqi99.aeallpattern.config.AeAllPatternClientConfig;
 import io.github.langqi99.aeallpattern.internal.routing.ae2.crafting.CraftingRoutePolicy;
 import io.github.langqi99.aeallpattern.client.RoutingOptionButton;
 import io.github.langqi99.aeallpattern.client.RoutingPolicyEditor;
@@ -24,16 +32,25 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.ModifyArg;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
-/** Adds a compact, temporary route-policy popover to AE's native confirmation screen. */
+/**
+ * Adds a compact, temporary route-policy popover to AE's native confirmation screen, and a button that
+ * replaces the list of missing ingredients with a short message.
+ */
 @Mixin(value = CraftConfirmScreen.class, remap = false)
 public abstract class CraftConfirmScreenRoutingMixin extends AEBaseScreen<CraftConfirmMenu> {
     @Unique
     private static final int AEALLPATTERN_PANEL_WIDTH = 184;
     @Unique
     private static final int AEALLPATTERN_PANEL_HEIGHT = 154;
+    /** Where AE's table starts; it has three columns, and a cell with its border measures 68 x 23 px. */
+    @Unique
+    private static final int AEALLPATTERN_TABLE_X = 9;
+    @Unique
+    private static final int AEALLPATTERN_TABLE_Y = 19;
 
     @Unique
     private RoutingOptionButton aeallpattern$routeButton;
@@ -77,6 +94,53 @@ public abstract class CraftConfirmScreenRoutingMixin extends AEBaseScreen<CraftC
                         : List.of(
                                 Component.translatable("gui.aeallpattern.routing.order_settings"),
                                 Component.translatable("gui.aeallpattern.routing.order_settings_unavailable"))));
+        addToLeftToolbar(new ShortMissingButton());
+    }
+
+    @Unique
+    private boolean aeallpattern$showsShortMissing() {
+        CraftingPlanSummary plan = menu.getPlan();
+        return plan != null && plan.isSimulation() && AeAllPatternClientConfig.shortMissingMessage();
+    }
+
+    // Both hooks are optional: if another AE2 build draws its table differently, the button has no
+    // effect there, but the game still starts.
+    @WrapOperation(
+            method = "drawFG",
+            at = @At(
+                    value = "INVOKE",
+                    target = "Lappeng/client/gui/me/crafting/CraftConfirmTableRenderer;render("
+                            + "Lnet/minecraft/client/gui/GuiGraphics;IILjava/util/List;I)V"),
+            require = 0)
+    private void aeallpattern$drawShortMissing(
+            CraftConfirmTableRenderer table,
+            GuiGraphics graphics,
+            int mouseX,
+            int mouseY,
+            List<CraftingPlanSummaryEntry> entries,
+            int scroll,
+            Operation<Void> original) {
+        if (!aeallpattern$showsShortMissing()) {
+            original.call(table, graphics, mouseX, mouseY, entries, scroll);
+            return;
+        }
+        // Drawing an empty table makes AE forget the hovered item, so no tooltip and no recipe key
+        // of a viewer reaches the hidden list.
+        original.call(table, graphics, mouseX, mouseY, List.of(), scroll);
+        // AE2 shows five rows, UELM two or more depending on its terminal style: with nothing to list,
+        // the number of rows "off-screen" is minus the number of rows shown.
+        int rows = -table.getScrollableRows(0);
+        ShortMissingMessage.draw(graphics, font, aeallpattern$routingMenu().aeallpattern$getRequestedStack(),
+                new Rect2i(AEALLPATTERN_TABLE_X, AEALLPATTERN_TABLE_Y, 3 * 68, rows * 23));
+    }
+
+    @ModifyArg(
+            method = "updateBeforeRender",
+            at = @At(value = "INVOKE", target = "Lappeng/client/gui/widgets/Scrollbar;setRange(III)V"),
+            index = 1,
+            require = 0)
+    private int aeallpattern$nothingToScroll(int rows) {
+        return aeallpattern$showsShortMissing() ? 0 : rows;
     }
 
     @Inject(method = "updateBeforeRender", at = @At("HEAD"))

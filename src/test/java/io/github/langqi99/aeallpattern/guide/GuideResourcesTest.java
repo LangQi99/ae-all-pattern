@@ -1,6 +1,7 @@
 package io.github.langqi99.aeallpattern.guide;
 
 import static org.junit.jupiter.api.Assertions.*;
+
 import com.google.gson.JsonParser;
 import guideme.compiler.PageCompiler;
 import java.nio.file.Files;

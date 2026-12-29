@@ -2,13 +2,18 @@ package io.github.langqi99.aeallpattern.machine;
 
 import appeng.api.networking.IManagedGridNode;
 import io.github.langqi99.aeallpattern.AeAllPattern;
+import io.github.langqi99.aeallpattern.aggregate.AggregateProviderRefreshService;
 import io.github.langqi99.aeallpattern.registry.ModDataComponents;
 import io.github.langqi99.aeallpattern.registry.ModItems;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Iterator;
 import java.util.List;
+import java.util.Set;
+import java.util.WeakHashMap;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.item.ItemStack;
@@ -16,6 +21,9 @@ import net.minecraft.world.level.block.entity.BlockEntity;
 
 /** Dependency-free bridge for aggregate patterns in PackagedAuto's ME packaging provider. */
 public final class PackagedAutoAggregateCompat {
+    /** Handlers restored from NBT before their block entity was attached to a level. */
+    private static final Set<Object> AWAITING_LEVEL = Collections.newSetFromMap(new WeakHashMap<>());
+
     private PackagedAutoAggregateCompat() {
     }
 
@@ -43,12 +51,24 @@ public final class PackagedAutoAggregateCompat {
             if (!isAggregatePattern(stack)) {
                 return;
             }
-            Field blockEntityField = handler.getClass().getField("blockEntity");
-            Object provider = blockEntityField.get(handler);
-            if (!(provider instanceof BlockEntity blockEntity)
-                    || !(blockEntity.getLevel() instanceof ServerLevel level)) {
+            Object provider = blockEntityOf(handler);
+            if (!(provider instanceof BlockEntity blockEntity)) {
                 return;
             }
+            if (blockEntity.getLevel() == null) {
+                // World and chunk loading read the inventory before the level is set, so
+                // the recipes cannot be expanded yet. Retry on a later server tick.
+                synchronized (AWAITING_LEVEL) {
+                    AWAITING_LEVEL.add(handler);
+                }
+                return;
+            }
+            if (!(blockEntity.getLevel() instanceof ServerLevel level) || blockEntity.isRemoved()) {
+                return;
+            }
+            // Datapack reloads and replaced library entries must reach this provider too.
+            AggregateProviderRefreshService.track(
+                    level.getServer(), handler, PackagedAutoAggregateCompat::refreshRecipeList);
             @SuppressWarnings("unchecked")
             List<Object> recipeList = (List<Object>) provider.getClass().getField("recipeList").get(provider);
             recipeList.clear();
@@ -57,6 +77,32 @@ public final class PackagedAutoAggregateCompat {
         } catch (ReflectiveOperationException | RuntimeException error) {
             AeAllPattern.LOGGER.debug("Failed to refresh aggregate recipes in ME packaging provider", error);
         }
+    }
+
+    /** Expands the recipes of providers whose level was attached after their inventory loaded. */
+    public static void tickServer() {
+        List<Object> ready = new ArrayList<>();
+        synchronized (AWAITING_LEVEL) {
+            for (Iterator<Object> iterator = AWAITING_LEVEL.iterator(); iterator.hasNext();) {
+                Object handler = iterator.next();
+                try {
+                    if (blockEntityOf(handler) instanceof BlockEntity blockEntity
+                            && blockEntity.getLevel() != null) {
+                        ready.add(handler);
+                        iterator.remove();
+                    }
+                } catch (ReflectiveOperationException | RuntimeException error) {
+                    AeAllPattern.LOGGER.debug("Failed to inspect a pending ME packaging provider", error);
+                    iterator.remove();
+                }
+            }
+        }
+        ready.forEach(PackagedAutoAggregateCompat::refreshRecipeList);
+    }
+
+    private static Object blockEntityOf(Object handler) throws ReflectiveOperationException {
+        Field blockEntityField = handler.getClass().getField("blockEntity");
+        return blockEntityField.get(handler);
     }
 
     public static List<?> usePackageWorkflow(Object provider, List<?> originalPatterns) {

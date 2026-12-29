@@ -6,6 +6,7 @@ import io.github.langqi99.aeallpattern.AeAllPattern;
 import io.github.langqi99.aeallpattern.aggregate.AggregatePatternExpander;
 import io.github.langqi99.aeallpattern.aggregate.AggregatePatternMarkerDetails;
 import io.github.langqi99.aeallpattern.aggregate.AggregateProviderRefreshService;
+import io.github.langqi99.aeallpattern.compat.CompatLog;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.List;
@@ -75,8 +76,7 @@ public abstract class MatrixPatternStorageBlockEntityMixin {
                 AeAllPattern.LOGGER.debug("Matrix pattern storage: scheduled aggregate expansion pending");
             }
         } catch (ReflectiveOperationException | RuntimeException error) {
-            AeAllPattern.LOGGER.debug(
-                    "Could not expand aggregate patterns for a matrix pattern storage", error);
+            CompatLog.warnOnce(getClass(), "Could not expand aggregate patterns for a matrix pattern storage", error);
         }
     }
 
@@ -91,7 +91,7 @@ public abstract class MatrixPatternStorageBlockEntityMixin {
             notifyPort.setAccessible(true);
             notifyPort.invoke(this);
         } catch (ReflectiveOperationException | RuntimeException error) {
-            AeAllPattern.LOGGER.debug("Could not re-run matrix pattern storage rebuild", error);
+            CompatLog.warnOnce(getClass(), "Could not re-run matrix pattern storage rebuild", error);
         }
     }
 

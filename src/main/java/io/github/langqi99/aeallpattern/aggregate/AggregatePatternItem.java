@@ -1,5 +1,7 @@
 package io.github.langqi99.aeallpattern.aggregate;
 
+import io.github.langqi99.aeallpattern.aggregate.rules.AggregatePatternRules;
+import io.github.langqi99.aeallpattern.aggregate.rules.AggregatePatternRulesStore;
 import io.github.langqi99.aeallpattern.registry.ModDataComponents;
 import java.util.List;
 import net.minecraft.ChatFormatting;
@@ -15,6 +17,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.TooltipFlag;
 import net.minecraft.world.level.Level;
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 
 /** One physical AE pattern item that publishes every captured child recipe. */
 public final class AggregatePatternItem extends Item {
@@ -40,24 +43,22 @@ public final class AggregatePatternItem extends Item {
             return;
         }
         List<AggregateRecipe> recipes = AggregatePatternLibrary.get(player.server)
-                .recipes(player.server, ref.libraryId())
+                .preferredRecipes(player.server, ref.libraryId())
                 .orElseGet(List::of);
-        final AggregatePatternSelection finalSelection = stack
-                .getOrDefault(ModDataComponents.AGGREGATE_PATTERN_SELECTION.get(),
-                        AggregatePatternSelection.ALL_ENABLED)
-                .reconciled(recipes.stream().map(AggregateRecipe::patternId).toList());
-        if (finalSelection.isAllEnabled()) {
-            stack.remove(ModDataComponents.AGGREGATE_PATTERN_SELECTION.get());
-        } else {
-            stack.set(ModDataComponents.AGGREGATE_PATTERN_SELECTION.get(), finalSelection);
-        }
+        List<String> currentIds = recipes.stream().map(AggregateRecipe::patternId).toList();
+        // Loading also takes in what an older version stored on the item.
+        final AggregatePatternRules rules = AggregatePatternRulesStore.load(stack, currentIds);
         player.getInventory().setChanged();
         player.openMenu(
                 new SimpleMenuProvider(
                         (id, inventory, ignored) -> new AggregatePatternSelectionMenu(
-                                id, inventory, hand, List.of(), finalSelection),
+                                id, inventory, hand, List.of(), rules),
                         Component.translatable("gui.aeallpattern.aggregate_management.title")),
                 data -> data.writeEnum(hand));
+        // Sent after the open-screen packet, so the client menu exists when it arrives.
+        if (player.containerMenu instanceof AggregatePatternSelectionMenu menu) {
+            menu.sendRulesSync(player);
+        }
     }
 
     @Override
@@ -121,12 +122,7 @@ public final class AggregatePatternItem extends Item {
                     "tooltip.aeallpattern.aggregate_pattern.count", entry.recipeCount())
                     .withStyle(ChatFormatting.GRAY));
             int total = entry.recipeCount();
-            int enabled = enabledCount(stack.get(ModDataComponents.AGGREGATE_PATTERN_SELECTION.get()), total);
-            if (enabled >= 0) {
-                tooltip.add(Component.translatable(
-                        "tooltip.aeallpattern.aggregate_pattern.selected_count", enabled, total)
-                        .withStyle(ChatFormatting.LIGHT_PURPLE));
-            }
+            appendSelectionLines(stack, total, tooltip);
         } else {
             tooltip.add(Component.translatable("tooltip.aeallpattern.aggregate_pattern.syncing")
                     .withStyle(ChatFormatting.GRAY));
@@ -142,8 +138,30 @@ public final class AggregatePatternItem extends Item {
         return stack.has(ModDataComponents.AGGREGATE_PATTERN.get()) || super.isFoil(stack);
     }
 
+    private static void appendSelectionLines(ItemStack stack, int total, List<Component> tooltip) {
+        AggregatePatternRules rules = ModDataComponents.getAggregatePatternRules(stack);
+        int enabled;
+        if (rules == null) {
+            enabled = enabledCount(stack.get(ModDataComponents.AGGREGATE_PATTERN_SELECTION.get()), total);
+        } else if (rules.hasRulesOrOptions()) {
+            enabled = -1;
+            if (!rules.rules().isEmpty()) {
+                tooltip.add(Component.translatable(
+                        "tooltip.aeallpattern.aggregate_pattern.rule_count", rules.rules().size())
+                        .withStyle(ChatFormatting.LIGHT_PURPLE));
+            }
+        } else {
+            enabled = Math.max(0, total - rules.switchedOffCount());
+        }
+        if (enabled >= 0) {
+            tooltip.add(Component.translatable(
+                    "tooltip.aeallpattern.aggregate_pattern.selected_count", enabled, total)
+                    .withStyle(ChatFormatting.LIGHT_PURPLE));
+        }
+    }
+
     /** Returns the enabled pattern count, or -1 when it cannot be derived from the item alone. */
-    private static int enabledCount(AggregatePatternSelection selection, int total) {
+    private static int enabledCount(@Nullable AggregatePatternSelection selection, int total) {
         if (selection == null) {
             return -1;
         }

@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- PackagedAuto packages for the combination crafter (Extended Crafting) are also built when its recipes have no separate centre item, as on 1.20.1. Extended Crafting 7.0.7, the version tested here, was not affected.
+
 ## 0.2.12-beta.1 - 2026-12-29
 
 For NeoForge this release brings everything that 0.2.9 to 0.2.12 added on 1.20.1; 0.2.9 to 0.2.11 never existed for NeoForge.

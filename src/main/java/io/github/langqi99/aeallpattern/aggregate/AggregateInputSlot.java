@@ -32,6 +32,11 @@ public record AggregateInputSlot(
         boolean chosen) {
     public static final int MAX_ALTERNATIVES = Integer.MAX_VALUE;
 
+    /** Whether a tag can stand for this stack: it names items only, so the data of a potion would be lost. */
+    public static boolean fitsTag(GenericStack stack) {
+        return stack.what() instanceof AEItemKey item && !PreferredRecipes.carriesData(item);
+    }
+
     public static int configuredAlternativeLimit() {
         return AeAllPatternCommonConfig.TAG_EXPANSION_LIMIT.get();
     }
@@ -51,6 +56,9 @@ public record AggregateInputSlot(
         alternatives = copyAndValidate(alternatives);
         if (itemTag.isPresent() && !(alternatives.get(0).what() instanceof AEItemKey)) {
             throw new IllegalArgumentException("only item inputs can reference an item tag");
+        }
+        if (itemTag.isPresent() && !alternatives.stream().allMatch(AggregateInputSlot::fitsTag)) {
+            itemTag = Optional.empty();
         }
     }
 

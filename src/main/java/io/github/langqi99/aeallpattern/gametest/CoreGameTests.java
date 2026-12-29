@@ -107,6 +107,8 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.tags.ItemTags;
+import net.minecraft.world.item.alchemy.PotionUtils;
+import net.minecraft.world.item.alchemy.Potions;
 import net.minecraft.world.item.context.UseOnContext;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.Block;
@@ -2124,6 +2126,28 @@ public final class CoreGameTests {
         }
         helper.succeed();
     }
+
+    /** A tag names items only, so a slot that was saved with one must not lose what its item carries. */
+    @GameTest(template = "empty", timeoutTicks = 40)
+    public static void aTagKeepsTheDataOfAnInput(GameTestHelper helper) {
+        AEItemKey poisoned = Objects.requireNonNull(AEItemKey.of(
+                PotionUtils.setPotion(new ItemStack(Items.TIPPED_ARROW), Potions.POISON)));
+        AggregateInputSlot arrows = new AggregateInputSlot(List.of(new GenericStack(poisoned, 3)),
+                Optional.of(new ResourceLocation("minecraft", "arrows")));
+        AggregateRecipe recipe = new AggregateRecipe("tag-and-data",
+                new ResourceLocation("aeallpattern", "tag_and_data"), AggregatePatternKind.PROCESSING,
+                List.of(arrows.primary()), List.of(arrows), List.of(stack(Items.IRON_INGOT, 1)), 1);
+        AggregatePatternRef ref = AggregatePatternLibrary.get(helper.getLevel().getServer()).put(
+                helper.getLevel().getServer(), new ResourceLocation("aeallpattern", "tag_and_data"),
+                "block.aeallpattern.tag_and_data", List.of(recipe));
+        ItemStack aggregate = new ItemStack(ModItems.AGGREGATE_PATTERN.get());
+        ModDataComponents.setAggregatePattern(aggregate, ref);
+        GenericStack input = AggregatePatternExpander.expand(aggregate, helper.getLevel()).get(0)
+                .getInputs()[0].getPossibleInputs()[0];
+        assertValueEqual(helper, input.what(), poisoned, "the published pattern asks for another item than the recipe");
+        helper.succeed();
+    }
+
     @GameTest(template = "empty", timeoutTicks = 40)
     public static void aggregateDecoderIgnoresEmptyMolecularAssemblerSlot(GameTestHelper helper) {
         new AggregatePatternDecoder().decodePattern((AEItemKey) null, helper.getLevel());

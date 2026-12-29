@@ -4,12 +4,15 @@ import appeng.api.crafting.IPatternDetails;
 import appeng.api.stacks.AEItemKey;
 import appeng.api.stacks.AEKey;
 import appeng.me.service.CraftingService;
+import io.github.langqi99.aeallpattern.aggregate.AggregatePatternDetails;
+import io.github.langqi99.aeallpattern.aggregate.ScaledAggregatePatternDetails;
 import io.github.langqi99.aeallpattern.registry.ModDataComponents;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
 import java.util.function.Predicate;
+import net.minecraft.world.item.ItemStack;
 import org.jetbrains.annotations.Nullable;
 
 /**
@@ -67,10 +70,15 @@ public final class RestoredJobPatterns {
 
     private static @Nullable IPatternDetails published(
             IPatternDetails task, Function<AEKey, Collection<IPatternDetails>> craftingFor) {
-        AEItemKey definition = task.getDefinition();
+        ItemStack encoded = task.getDefinition().toStack();
+        long multiplier = ModDataComponents.getVirtualPatternMultiplier(encoded);
+        ModDataComponents.clearVirtualPatternMultiplier(encoded);
+        AEItemKey definition = AEItemKey.of(encoded);
         for (IPatternDetails candidate : craftingFor.apply(task.getPrimaryOutput().what())) {
             if (definition.equals(candidate.getDefinition())) {
-                return candidate;
+                return multiplier > 1 && candidate instanceof AggregatePatternDetails child
+                        ? new ScaledAggregatePatternDetails(child, multiplier)
+                        : candidate;
             }
         }
         return null;

@@ -7,6 +7,7 @@ import appeng.api.stacks.AEItemKey;
 import appeng.api.stacks.AEKey;
 import appeng.api.stacks.GenericStack;
 import io.github.langqi99.aeallpattern.aggregate.AggregatePatternDetails;
+import io.github.langqi99.aeallpattern.aggregate.ScaledAggregatePatternDetails;
 import io.github.langqi99.aeallpattern.registry.ModDataComponents;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -37,6 +38,20 @@ class RestoredJobPatternsTest {
         network.restore(tasks, 100);
 
         assertEquals(Map.of(child("bricks"), 3L), tasks);
+    }
+
+    /** ExtendedAE Plus splits 100 crafts into one of 64 and one of 36. The save must tell them apart. */
+    @Test
+    void doubledTasksKeepTheirMultipliers() {
+        network.publish(child("bricks"));
+        IPatternDetails of64 = new ScaledAggregatePatternDetails(child("bricks"), 64);
+        IPatternDetails of36 = new ScaledAggregatePatternDetails(child("bricks"), 36);
+        Map<IPatternDetails, Long> tasks = tasks(new Decoded(of64.getDefinition()), 1L);
+        tasks.put(new Decoded(of36.getDefinition()), 1L);
+
+        network.restore(tasks, 100);
+
+        assertEquals(Map.of(of64, 1L, of36, 1L), tasks);
     }
 
     @Test

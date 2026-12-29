@@ -12,7 +12,7 @@
 
 ## Status (2026-12-29)
 
-Tasks 0 to 12 are done, [PR 57](https://github.com/LangQi99/ae-all-pattern/pull/57) is open. Left: the three merges and the release itself (Task 13). The message to LangQi99 in Task 0 was not sent; PR 57 names the overlap with `codex/smart-crafting`.
+Tasks 0 to 12 are done in [PR 57](https://github.com/LangQi99/ae-all-pattern/pull/57). Task 13 follows after its merge; the [releases](https://github.com/LangQi99/ae-all-pattern/releases) show whether it is done. The message to LangQi99 in Task 0 was not sent; PR 57 names the overlap with `codex/smart-crafting`.
 
 - 595 unit tests pass, and 188 GameTests in every CI profile: AE2 alone, AE2 19.2.20, JEI, EMI, Mekanism, the tech mods, the provider add-ons and PackagedAuto.
 - The JAR from CI runs in a real client with JEI and in the GameTest server. There one test fails as it should: its probe class is not part of the JAR.

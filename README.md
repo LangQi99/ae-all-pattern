@@ -118,7 +118,7 @@ The routing engine is bundled inside this mod. Thunderbolt and AE2 Lightning Tec
 | Generic AE keys | Items and fluids; Mekanism chemicals through Applied Mekanistics |
 | Machine ecosystems | Vanilla, Mekanism and tested factory add-ons, Create, Mystical Agriculture, Industrial Foregoing |
 | Crafting ecosystems | Vanilla crafting/stonecutting/smithing, Extended Crafting, PackagedAuto/PackagedExCrafting |
-| Pattern-provider add-ons | ExtendedAE, ExtendedAE Plus, AdvancedAE, Neo ECO AE Extension, AE2 Crystal Science, AE2 Lightning Tech, AE2LT Packaged Provider |
+| Pattern-provider add-ons | ExtendedAE, ExtendedAE Plus, AdvancedAE, MEGA Cells, Neo ECO AE Extension, AE2 Crystal Science, AE2 Lightning Tech, AE2LT Packaged Provider |
 | Project Infinity 0.1 pack versions | AE2 15.4.11, ExtendedAE Plus 1.6.3, AdvancedAE 1.3.6, PackagedAuto 3.4.15.46, Applied Mekanistics 1.4.3, Mekanism 10.4.16, JEI 15.56.0.205 load together in the dedicated-server GameTest profile; ExtendedAE 1.4.21 was checked with the pack jar locally. In-game acceptance in the pack and Neo ECO AE Extension 20.4.2 are **pending** (see below) |
 
 Neo ECO AE Extension 20.4.2 currently aborts the Forge 47.4.20 development launch with a Mixin `InvalidInjectionException` of its own (`submitJob` overload); whether it starts in the real pack is part of the [Project Infinity acceptance checklist](docs/testing/project-infinity-acceptance.md), which is still open. Until then, Neo ECO AE Extension 20.3.0 is the tested version.
@@ -240,7 +240,7 @@ AE 全样板用于减少 AE2 自动化中重复编码、整理和维护成百上
 | AE 通用键 | 原生物品与流体；安装 Applied Mekanistics 后支持 Mekanism 化学品 |
 | 机器生态 | 原版、Mekanism 及已测试的工厂附属、机械动力、神秘农业、工业先锋 |
 | 合成生态 | 原版合成/切石/锻造、Extended Crafting、PackagedAuto/PackagedExCrafting |
-| 样板供应器附属 | ExtendedAE、ExtendedAE Plus、AdvancedAE、Neo ECO AE Extension、AE2 Crystal Science、AE2 Lightning Tech、AE2LT Packaged Provider |
+| 样板供应器附属 | ExtendedAE、ExtendedAE Plus、AdvancedAE、MEGA Cells、Neo ECO AE Extension、AE2 Crystal Science、AE2 Lightning Tech、AE2LT Packaged Provider |
 
 所有兼容模组均为可选依赖：不安装它们时，客户端和专用服务器也能正常启动。发布 JAR 不会把 AE2、JEI、EMI、Mekanism 或其他外部模组打包进去。
 

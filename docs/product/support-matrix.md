@@ -26,12 +26,12 @@
 | Mekanism Chemical 聚合样板 | 已实现（可选） | 安装 Applied Mekanistics 后保留真实 Chemical 键和数量 |
 | PackagedAuto 聚合样板 | 已实现（可选） | 聚合样板可在包装供应器工作流中展开并保持目标机器映射 |
 | Advanced AE 高级样板编码器 | 已实现（可选） | 仅灌注工厂聚合样板可被高级样板编码器读取编辑；未选中的子样板不向编码器暴露 |
-| 样板供应器附属 | 已实现（可选） | 已验证 ExtendedAE、ExtendedAE Plus、AdvancedAE、Neo ECO AE Extension、AE2 Crystal Science、AE2 Lightning Tech、AE2LT Packaged Provider |
+| 样板供应器附属 | 已实现（可选） | 已验证 ExtendedAE、ExtendedAE Plus、AdvancedAE、MEGA Cells、Neo ECO AE Extension、AE2 Crystal Science、AE2 Lightning Tech、AE2LT Packaged Provider |
 | 万象合金炉聚合样板 | 已实现（可选） | 安装 Useless Mod 时启用高级合金炉兼容；缺失时对应混入不加载 |
 | 诊断 | 已实现 | `/aeallpattern status` 与管理员 `/aeallpattern perf` |
 | 绑定器自动投料的概率/流体/化学品 | 暂不支持 | 聚合样板发布与机器执行是两条独立边界；执行仍需对应 AE 兼容层 |
 | Project Infinity 0.1 整合包版本（开发环境 GameTest） | 已验证（部分） | `-Pruntime_pack_infinity=true`：AE2 15.4.11、ExtendedAE Plus 1.6.3、AdvancedAE 1.3.6、PackagedAuto 3.4.15.46、Applied Mekanistics 1.4.3、Mekanism 10.4.16.80、JEI 15.56.0.205 同时加载，全部 GameTest 通过；ExtendedAE 1.4.21 仅用整合包 jar 在本机验证（CI 使用 Modrinth 上的 1.4.18） |
-| Project Infinity 整合包内实机验收 | 待验收 | 清单见 `docs/testing/project-infinity-acceptance.md`；MEGA 样板供应器、EAEP 1.6.3 超级装配矩阵、mae2/EAEP TAIL 注入、OmniSequence 批量查询、`/reload` 期间扫描等仅有单元测试或字节码核查 |
+| Project Infinity 整合包内实机验收 | 待验收 | 清单见 `docs/testing/project-infinity-acceptance.md`；EAEP 1.6.3 超级装配矩阵、mae2/EAEP TAIL 注入、OmniSequence 批量查询、`/reload` 期间扫描等仅有单元测试或字节码核查 |
 | Neo ECO AE Extension 20.4.2 | 开发环境启动失败 | Forge 47.4.20 开发环境中其 `CraftingServiceMixin` 抛出 `InvalidInjectionException`（`submitJob` 重载）；整合包内是否正常待实机验收 |
 
 任何 Release 都必须同步更新本表，避免“文档愿景”被误认为已发布功能。

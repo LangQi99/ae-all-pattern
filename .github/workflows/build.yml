@@ -344,7 +344,7 @@ jobs:
               -Pruntime_ae_provider_addons=true -Pruntime_packaged_addons=false
               -Pruntime_mekanism_addons=false
               -Pruntime_extendedae_plus=false
-              -Pexpected_test_mods=expatternprovider,advanced_ae,ae2cs,ae2lt,thunderbolt,glodium,geckolib,ae2addonlib
+              -Pexpected_test_mods=expatternprovider,advanced_ae,ae2cs,ae2lt,thunderbolt,megacells,glodium,geckolib,ae2addonlib
               -Pforbidden_test_mods=jei,emi,toomanyrecipeviewers
           - name: ExtendedAE-Plus
             properties: >-

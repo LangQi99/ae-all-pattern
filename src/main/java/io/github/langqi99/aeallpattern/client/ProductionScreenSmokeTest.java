@@ -10,13 +10,17 @@ import appeng.core.definitions.AEParts;
 import appeng.menu.MenuOpener;
 import appeng.menu.locator.MenuLocators;
 import appeng.menu.me.crafting.CraftConfirmMenu;
+import com.mojang.blaze3d.platform.NativeImage;
 import io.github.langqi99.aeallpattern.AeAllPattern;
+import io.github.langqi99.aeallpattern.config.AeAllPatternClientConfig;
 import io.github.langqi99.aeallpattern.registry.ModBlocks;
 import io.github.langqi99.aeallpattern.tianshu.CraftConfirmRoutingMenu;
 import io.github.langqi99.aeallpattern.tianshu.TianshuPatternSelectorBlockEntity;
 import java.util.concurrent.CompletableFuture;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Screenshot;
+import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.world.item.Items;
@@ -85,8 +89,7 @@ final class ProductionScreenSmokeTest {
                         var menu = (CraftConfirmMenu) player.containerMenu;
                         require(((CraftConfirmRoutingMenu) menu).aeallpattern$isRoutingAvailable(),
                                 "Router unavailable before planning on the server");
-                        require(menu.planJob(AEItemKey.of(Items.EMERALD), 1,
-                                CalculationStrategy.REPORT_MISSING_ITEMS), "Could not start the test order");
+                        require(orderOne(menu, AEItemKey.of(Items.EMERALD)), "Could not start the test order");
                         return null;
                     });
                 }
@@ -143,13 +146,87 @@ final class ProductionScreenSmokeTest {
             if (ticks == 120) {
                 require(((CraftConfirmRoutingMenu) screen.getMenu()).aeallpattern$isRoutingAvailable(),
                         "Reconnecting the router did not restore routing without replanning");
+                require(listsMissingItem(minecraft), "The confirmation does not list the missing emerald");
+                shortMissingButton().onPress();
+            }
+            if (ticks == 140) {
+                require(AeAllPatternClientConfig.shortMissingMessage(), "The button did not choose the short message");
+                require(!listsMissingItem(minecraft), "The short message left the list of missing ingredients active");
+                requireVisibleMessage(minecraft);
+                Screenshot.grab(minecraft.gameDirectory, "aap-short-missing.png", minecraft.getMainRenderTarget(),
+                        message -> AeAllPattern.LOGGER.info("Short message screenshot: {}", message.getString()));
+                shortMissingButton().onPress();
+            }
+            if (ticks == 160) {
+                require(!AeAllPatternClientConfig.shortMissingMessage(), "The button did not choose the list again");
+                require(listsMissingItem(minecraft), "The list of missing ingredients did not come back");
                 AeAllPattern.LOGGER.info("ROUTING_GUI_SYNC_SMOKE_TEST_PASSED");
                 AeAllPattern.LOGGER.info("PRODUCTION_SCREEN_SMOKE_TEST_PASSED");
             }
-            return ticks >= 120;
+            return ticks >= 160;
         } catch (ReflectiveOperationException e) {
             throw new IllegalStateException("Routing screen Mixin was not applied", e);
         }
+    }
+
+    /** Finds planJob by its name: AE2 takes the amount as an int, UELM as a long. */
+    private static boolean orderOne(CraftConfirmMenu menu, AEItemKey what) {
+        try {
+            for (var method : CraftConfirmMenu.class.getMethods()) {
+                if (method.getName().equals("planJob")) {
+                    return (boolean) method.invoke(menu, what, 1, CalculationStrategy.REPORT_MISSING_ITEMS);
+                }
+            }
+            return false;
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException("Could not start the test order", e);
+        }
+    }
+
+    private static ShortMissingButton shortMissingButton() {
+        return screen.children().stream()
+                .filter(ShortMissingButton.class::isInstance)
+                .map(ShortMissingButton.class::cast)
+                .findFirst()
+                .orElseThrow(() -> new IllegalStateException("The short message button is missing"));
+    }
+
+    /** Whether AE finds an item below a mouse on the first cell of its table, where the missing emerald is. */
+    private static boolean listsMissingItem(Minecraft minecraft) {
+        int x = screen.getGuiLeft() + 20;
+        int y = screen.getGuiTop() + 30;
+        screen.drawFG(new GuiGraphics(minecraft, minecraft.renderBuffers().bufferSource()),
+                screen.getGuiLeft(), screen.getGuiTop(), x, y);
+        return screen.getStackUnderMouse(x, y) != null;
+    }
+
+    /** The box of the short message is on the screen and leaves every button of AE free. */
+    private static void requireVisibleMessage(Minecraft minecraft) {
+        try (NativeImage image = Screenshot.takeScreenshot(minecraft.getMainRenderTarget())) {
+            double scale = minecraft.getWindow().getGuiScale();
+            require(boxPixels(image, 0, 0, image.getWidth(), image.getHeight()) > 0, "The short message is not drawn");
+            for (var child : screen.children()) {
+                if (child instanceof AbstractWidget widget && widget.visible) {
+                    require(boxPixels(image, (int) (widget.getX() * scale), (int) (widget.getY() * scale),
+                                    (int) (widget.getWidth() * scale), (int) (widget.getHeight() * scale)) == 0,
+                            "The short message covers " + widget.getMessage().getString());
+                }
+            }
+        }
+    }
+
+    private static int boxPixels(NativeImage image, int left, int top, int width, int height) {
+        // NativeImage swaps red and blue.
+        int color = Integer.reverseBytes(ShortMissingMessage.BOX_COLOR) >>> 8 | 0xFF000000;
+        int count = 0;
+        for (int y = Math.max(0, top); y < Math.min(image.getHeight(), top + height); y++) {
+            for (int x = Math.max(0, left); x < Math.min(image.getWidth(), left + width); x++) {
+                if (image.getPixelRGBA(x, y) == color) {
+                    count++;
+                }
+            }
+        }
+        return count;
     }
 
     private static void require(boolean condition, String message) {

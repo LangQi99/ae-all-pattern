@@ -53,7 +53,7 @@ python tools/check_docs.py
 | `production-client` | 用发布 JAR 启动正式 Forge 客户端，覆盖最低 Forge、JEI 与下单界面 |
 | `amplifying-cycles` | 循环增殖的四组独立测试 |
 | `viewer-unit-tests` | JEI 与 EMI/TMRV 扫描器测试 |
-| `client-smoke` | 开发环境客户端启动到标题界面 |
+| `client-smoke` | 开发环境客户端启动到标题界面：JEI、EMI/TMRV、仅 EMI、无配方查看器 |
 | `gametest` | 各模组组合的无界面 GameTest，包括最小 AE2、供应器附属、PackagedAuto 与 Project Infinity 版本组合 |
 | `restart-persistence` | 保存世界后在新进程中重新打开，聚合样板仍可下单 |
 

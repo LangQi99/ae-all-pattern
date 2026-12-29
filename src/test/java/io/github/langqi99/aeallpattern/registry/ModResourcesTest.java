@@ -23,7 +23,7 @@ class ModResourcesTest {
                 "assets/aeallpattern/models/block/pattern_linker.json",
                 "assets/aeallpattern/models/item/pattern_linker.json",
                 "data/aeallpattern/loot_tables/blocks/pattern_linker.json",
-                "data/aeallpattern/tags/blocks/mineable/pickaxe.json",
+                "data/minecraft/tags/blocks/mineable/pickaxe.json",
                 "data/aeallpattern/recipes/pattern_linker.json")) {
             assertTrue(Files.isRegularFile(RESOURCES.resolve(relative)), () -> "missing resource: " + relative);
         }

@@ -43,7 +43,7 @@ Lass laufende Herstellungsaufträge fertig werden, bevor du die Liste änderst. 
 
 Drei optionale Regeln bereinigen die Rezeptmenge eines Musters. Alle sind standardmäßig aus und werden pro Muster in dessen Einstellungen gesetzt (auch auf der Einstellungsseite des Auswahlbildschirms).
 
-- **Umkehrbare Rezepte**: *Aus*, *Kompression behalten* oder *Beide entfernen*. Ein exaktes Umkehrpaar wie 9 Barren zu 1 Block und 1 Block zurück zu 9 Barren gilt als umkehrbar. *Kompression behalten* behält die Viele-zu-eins-Richtung; 1-zu-1-Paare entfernt nur *Beide entfernen*.
+- **Umkehrbare Rezepte**: *Aus*, *Kompression behalten* oder *Beide entfernen*. Ein exaktes Umkehrpaar wie 9 Barren zu 1 Block und 1 Block zurück zu 9 Barren gilt als umkehrbar, auch wenn ein Rezept mehrere Varianten des Blocks annimmt, etwa durch Meißel-Mods. *Kompression behalten* behält die Viele-zu-eins-Richtung; 1-zu-1-Paare entfernt nur *Beide entfernen*, reine Variantenwechsel nie.
 - **Doppelte Rezepte zusammenfassen**: Rezepte mit identischen Ein- und Ausgaben, aber verschiedenen IDs werden zusammengeführt; das mit der kleinsten Rezept-ID bleibt.
 - **Rezepte mit versteckten Items überspringen**: überspringt Rezepte, deren Ausgabe in JEI versteckt ist oder bei denen ein ganzer Eingabeslot versteckt ist. Nur für Muster aus einem JEI-Scan.
 

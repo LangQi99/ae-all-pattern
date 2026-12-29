@@ -174,7 +174,6 @@ public final class AggregatePatternSelectionScreen extends AbstractContainerScre
         searchBox.setMaxLength(64);
         searchBox.setBordered(false);
         searchBox.setTextColor(0xFF303044);
-        searchBox.setHint(Component.literal(font.plainSubstrByWidth(searchHint().getString(), searchBox.getWidth())));
         searchBox.setValue(retainedSearch);
         searchBox.setResponder(text -> {
             searchDirty = true;
@@ -254,7 +253,6 @@ public final class AggregatePatternSelectionScreen extends AbstractContainerScre
         }
         searchMode = mode;
         searchBox.setMessage(searchHint());
-        searchBox.setHint(Component.literal(font.plainSubstrByWidth(searchHint().getString(), searchBox.getWidth())));
         searchDirty = false;
         currentResultPage = 0;
         scrollRow = 0;
@@ -1018,7 +1016,7 @@ public final class AggregatePatternSelectionScreen extends AbstractContainerScre
     }
 
     private void renderRulesTooltip(GuiGraphics graphics, int mouseX, int mouseY) {
-        if (newRuleButton != null && !newRuleButton.active && newRuleButton.isMouseOver(mouseX, mouseY)) {
+        if (newRuleButton != null && !newRuleButton.active && newRuleButton.isHovered()) {
             graphics.renderTooltip(font,
                     Component.translatable(RULES_KEY + "limit_reached", AggregatePatternRules.MAX_RULES),
                     mouseX, mouseY);
@@ -1103,6 +1101,16 @@ public final class AggregatePatternSelectionScreen extends AbstractContainerScre
                         "gui.aeallpattern.aggregate_selection.selected_count",
                         menu.selectedCount(), menu.totalRecipeCount())
                 .getString();
+        if (searchBox != null && searchBox.getValue().isEmpty()) {
+            // The hint of EditBox has a dark shadow and sticks to the top edge.
+            graphics.drawString(
+                    font,
+                    font.plainSubstrByWidth(searchHint().getString(), searchBox.getWidth()),
+                    14,
+                    SEARCH_TOP + 4,
+                    0xFF67677A,
+                    false);
+        }
         int countX = searchToRuleButton != null
                 ? (searchToRuleButton.getX() - leftPos + searchToRuleButton.getWidth() + 8)
                 : 82;

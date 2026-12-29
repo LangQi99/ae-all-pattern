@@ -294,7 +294,7 @@ git push -u origin port/<feature-name>-mc1.20.1
 
 PR 分别合入 `main` 与 `mc/1.20.1`。只有仓库策略明确允许、用户明确授权且待推送提交已经逐个核对时，才直接更新长期分支。
 
-同一功能版本可以放在一个 GitHub Release 中，但两个 JAR 必须标明 MC 版本和加载器：
+每个 GitHub Release 都同时包含两个 JAR，两个分支的 `mod_version` 必须相同；其中一个尚未完成时不发布。文件名标明 MC 版本和加载器：
 
 ```text
 aeallpattern-1.21.1-neoforge-<version>.jar

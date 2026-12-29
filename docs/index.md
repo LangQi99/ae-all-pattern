@@ -52,7 +52,7 @@
 - [故障排查](operations/troubleshooting.md)
 - [玩家反馈模板](operations/support-template.md)
 - [1.20.1 问题分类（2026-12-09）](operations/issue-triage-2026-12-mc1201.md)（英文）
-- 发布说明：[0.2.6](release/0.2.6.md)、[0.2.7](release/0.2.7.md)、[0.2.8](release/0.2.8.md)；之后的版本见[更新日志](../CHANGELOG.md)
+- 发布说明：[0.2.6](release/0.2.6.md)、[0.2.7](release/0.2.7.md)、[0.2.8](release/0.2.8.md)、[0.2.12-beta.1](release/0.2.12-beta.1.md)；其他版本见[更新日志](../CHANGELOG.md)
 - [介绍视频录制脚本](video-recording-script.zh-CN.md)
 
 ## 决策与计划
@@ -76,5 +76,6 @@
 | 聚合样板规则页 | [设计](superpowers/specs/2026-12-15-aggregate-rules-tab-design.md) | [计划](superpowers/plans/2026-12-15-aggregate-rules-tab.md) |
 | 优先原料 | [设计](superpowers/specs/2026-12-24-preferred-ingredients-design.md) | [计划](superpowers/plans/2026-12-24-preferred-ingredients.md) |
 | 原料选择菜单 | [设计](superpowers/specs/2026-12-24-ingredient-menu-design.md) | [计划](superpowers/plans/2026-12-24-ingredient-menu.md) |
+| 变体压缩与缺料简讯 | [设计](superpowers/specs/2026-12-27-compress-and-short-missing-design.md) | [计划](superpowers/plans/2026-12-27-compress-and-short-missing.md) |
 
 另有一份任务说明：[空输入候选导致的崩溃](tasks/npe-fix-brief.md)（德文）。

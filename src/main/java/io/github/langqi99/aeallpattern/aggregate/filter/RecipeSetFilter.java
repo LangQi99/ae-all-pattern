@@ -61,33 +61,32 @@ public final class RecipeSetFilter {
         if (settings.reversible() != ReversibleMode.OFF) {
             boolean dropBoth = settings.reversible() == ReversibleMode.DROP_BOTH;
             List<Conversion<K>> conversions = new ArrayList<>();
-            Map<List<K>, List<Conversion<K>>> byDirection = new HashMap<>();
+            Map<K, List<Conversion<K>>> byProduct = new HashMap<>();
             for (RecipeShape<K> recipe : survivors) {
                 Conversion<K> conversion = conversionOf(recipe, conversions.size());
                 if (conversion != null) {
                     conversions.add(conversion);
-                    byDirection.computeIfAbsent(List.of(conversion.from(), conversion.to()), k -> new ArrayList<>())
-                            .add(conversion);
+                    byProduct.computeIfAbsent(conversion.product(), k -> new ArrayList<>()).add(conversion);
                 }
             }
             Set<String> dropped = new LinkedHashSet<>();
             for (Conversion<K> a : conversions) {
-                List<Conversion<K>> reverse = byDirection.get(List.of(a.to(), a.from()));
-                if (reverse == null) {
-                    continue;
-                }
-                for (Conversion<K> b : reverse) {
-                    if (a.index() >= b.index() || !inverse(a, b)) {
-                        continue;
-                    }
-                    reversiblePairs++;
-                    if (dropBoth) {
-                        dropped.add(a.patternId());
-                        dropped.add(b.patternId());
-                    } else if (a.output() > a.input()) {
-                        dropped.add(a.patternId());
-                    } else if (b.output() > b.input()) {
-                        dropped.add(b.patternId());
+                for (K item : a.smallestSlot()) {
+                    for (Conversion<K> b : byProduct.getOrDefault(item, List.of())) {
+                        // Every pair is met from both sides; the index lets it count once.
+                        if (a.index() >= b.index() || !inverse(a, b)
+                                || !a.accepts(b.product()) || !b.accepts(a.product())) {
+                            continue;
+                        }
+                        reversiblePairs++;
+                        if (dropBoth) {
+                            dropped.add(a.patternId());
+                            dropped.add(b.patternId());
+                        } else if (a.output() > a.input()) {
+                            dropped.add(a.patternId());
+                        } else if (b.output() > b.input()) {
+                            dropped.add(b.patternId());
+                        }
                     }
                 }
             }
@@ -229,24 +228,37 @@ public final class RecipeSetFilter {
         return new int[] {groups, inCycles};
     }
 
-    /** A recipe converting {@code input} units of one key into {@code output} units of another. */
-    private record Conversion<K>(int index, String patternId, K from, K to, long input, long output) {}
+    /**
+     * A recipe turning {@code input} items into {@code output} units of {@code product}. {@code choice}
+     * tells whether any slot takes more than one item. Tags can be large, so nothing intersects the
+     * slots up front: an item that fills all of them is also in the smallest one.
+     */
+    private record Conversion<K>(
+            int index, String patternId, List<RecipeShape.Slot<K>> slots, Set<K> smallestSlot, boolean choice,
+            K product, long input, long output) {
+        /** Whether {@code item} can fill every slot on its own. */
+        boolean accepts(K item) {
+            for (RecipeShape.Slot<K> slot : slots) {
+                if (!slot.alternatives().contains(item)) {
+                    return false;
+                }
+            }
+            return true;
+        }
+    }
 
     private static <K> Conversion<K> conversionOf(RecipeShape<K> recipe, int index) {
         if (recipe.outputs().size() != 1 || recipe.inputs().isEmpty()) {
             return null;
         }
-        K from = null;
+        Set<K> smallestSlot = recipe.inputs().get(0).alternatives();
+        boolean choice = false;
         long input = 0;
         for (RecipeShape.Slot<K> slot : recipe.inputs()) {
-            if (slot.alternatives().size() != 1) {
-                return null;
+            if (slot.alternatives().size() < smallestSlot.size()) {
+                smallestSlot = slot.alternatives();
             }
-            K key = slot.alternatives().iterator().next();
-            if (from != null && !from.equals(key)) {
-                return null;
-            }
-            from = key;
+            choice |= slot.alternatives().size() > 1;
             try {
                 input = Math.addExact(input, slot.amount());
             } catch (ArithmeticException e) {
@@ -254,13 +266,23 @@ public final class RecipeSetFilter {
             }
         }
         RecipeShape.Amount<K> output = recipe.outputs().get(0);
-        if (from.equals(output.key())) {
-            return null;
+        if (choice && input == output.amount()) {
+            return null; // only swaps variants of one block, nothing to undo
         }
-        return new Conversion<>(index, recipe.patternId(), from, output.key(), input, output.amount());
+        var conversion = new Conversion<>(
+                index, recipe.patternId(), recipe.inputs(), smallestSlot, choice, output.key(), input, output.amount());
+        return conversion.accepts(output.key()) ? null : conversion;
     }
 
+    /**
+     * Whether two recipes that accept each other's product undo each other. For two single items the
+     * amounts may be multiples (18 to 2 against 1 to 9). As soon as one recipe leaves a choice they
+     * have to mirror each other: 3 quartz blocks to 6 slabs is not undone by 2 slabs to 1 chiseled block.
+     */
     private static <K> boolean inverse(Conversion<K> a, Conversion<K> b) {
+        if (a.choice() || b.choice()) {
+            return a.input() == b.output() && a.output() == b.input();
+        }
         try {
             return Math.multiplyExact(a.input(), b.input()) == Math.multiplyExact(a.output(), b.output());
         } catch (ArithmeticException e) {

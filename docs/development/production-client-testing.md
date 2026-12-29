@@ -46,8 +46,10 @@ both without a viewer and with `--jei`.
 
 Add `--world /path/to/test-save` to copy a test world into the isolated directory.
 The opt-in screen check opens the crafting confirmation screen, lets real frames
-render its routing popup, and checks mouse and Escape handling. It requires
-`PRODUCTION_SCREEN_SMOKE_TEST_PASSED` as well as the startup marker. The source
+render its routing popup, and checks mouse and Escape handling. Then it presses the
+button for the short message: the list of missing ingredients has to disappear, and a
+second press has to bring it back. `aap-short-missing.png` shows the message. The check
+requires `PRODUCTION_SCREEN_SMOKE_TEST_PASSED` as well as the startup marker. The source
 save is never opened in place. This checks UI wiring, not a full crafting job.
 
 The ingredient menu check follows in the same run. It gives the player a pattern with two

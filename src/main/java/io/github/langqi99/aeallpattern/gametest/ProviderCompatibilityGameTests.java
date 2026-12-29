@@ -253,6 +253,29 @@ public final class ProviderCompatibilityGameTests {
         }
     }
 
+    /** MEGA only lets processing patterns into its slots; the mixin on that filter adds the aggregate pattern. */
+    @GameTest(batch = "provider_compat", template = "empty", timeoutTicks = 100)
+    public static void megaProviderAcceptsAggregatesButNoOtherItems(GameTestHelper helper) {
+        var block = BuiltInRegistries.BLOCK.getOptional(id("megacells:mega_pattern_provider"));
+        if (block.isEmpty()) { helper.succeed(); return; }
+        var pos = new BlockPos(1, 1, 1);
+        helper.setBlock(pos, block.get());
+        helper.runAfterDelay(10, () -> {
+            var provider = helper.getLevel().getBlockEntity(helper.absolutePos(pos));
+            var logic = ((appeng.helpers.patternprovider.PatternProviderLogicHost) provider).getLogic();
+            var slots = logic.getPatternInv();
+            helper.assertFalse(slots.insertItem(0, new ItemStack(Items.STONE), false).isEmpty(),
+                    "MEGA accepted an unrelated item");
+            helper.assertTrue(slots.insertItem(0, craftingAggregate(helper), false).isEmpty(),
+                    "MEGA rejected the aggregate pattern");
+            helper.runAfterDelay(10, () -> {
+                int published = logic.getAvailablePatterns().size();
+                helper.assertTrue(published == 2, "MEGA did not publish both recipes: " + published);
+                helper.succeed();
+            });
+        });
+    }
+
     @GameTest(batch = "provider_compat", template = "empty", timeoutTicks = 100)
     public static void ecoPublishesAggregateAndDoesNotDuplicateOnRefresh(GameTestHelper helper) {
         var block = BuiltInRegistries.BLOCK.getOptional(id("neoecoae:crafting_pattern_bus"));

@@ -941,9 +941,9 @@ public final class ClientJeiAggregateScanner {
                 }
             };
 
-    private static Optional<ResourceLocation> exactItemTag(List<GenericStack> candidates) {
+    static Optional<ResourceLocation> exactItemTag(List<GenericStack> candidates) {
         if (candidates.isEmpty()
-                || candidates.stream().anyMatch(stack -> !(stack.what() instanceof AEItemKey))
+                || !candidates.stream().allMatch(AggregateInputSlot::fitsTag)
                 || candidates.stream().mapToLong(GenericStack::amount).distinct().count() != 1) {
             return Optional.empty();
         }

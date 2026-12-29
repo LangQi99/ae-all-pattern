@@ -294,8 +294,8 @@ final class PreferredRecipes {
     }
 
     /** A new damageable item already has a tag, {@code {Damage:0}}; that is not data of an input. */
-    private static boolean carriesData(AEItemKey result) {
-        return IngredientChoices.plain(result).hasTag();
+    static boolean carriesData(AEItemKey item) {
+        return item.hasTag() && IngredientChoices.plain(item).hasTag();
     }
 
     private static AggregateInputSlot withPreferredCandidate(

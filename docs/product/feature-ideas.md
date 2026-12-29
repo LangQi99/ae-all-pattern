@@ -13,7 +13,7 @@ comparable mods. Every "missing" statement below was checked against the code of
 | Milestone | Content | State |
 | --- | --- | --- |
 | M0 | Land what already exists: rules tab, NPE fix, CI fix, Smart Doubling, Material Groups | Code exists on branches |
-| M1 | Preferred ingredients and the ingredient menu | Designs for the [list](../superpowers/specs/2026-12-24-preferred-ingredients-design.md) and the [menu](../superpowers/specs/2026-12-24-ingredient-menu-design.md), implemented for 0.2.11, not released |
+| M1 | Preferred ingredients and the ingredient menu | Designs for the [list](../superpowers/specs/2026-12-24-preferred-ingredients-design.md) and the [menu](../superpowers/specs/2026-12-24-ingredient-menu-design.md), released in 0.2.11-beta.4 |
 | M2 | Selection screen: find, understand and clean up recipes faster | Idea |
 | M3 | Router: use existing stock first, and explain the choice | Idea |
 | M4 | Share rules and settings between patterns and players | Idea |

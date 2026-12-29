@@ -27,4 +27,8 @@ Verstärkungszyklen behandeln direkte Gewinnschleifen. Sie benötigen weiterhin 
 
 Falls die Routing-Steuerungen fehlen, prüfe, dass der Router im selben Netzwerk online ist. Der Router stellt selbst keine Maschinenrezepte bereit: verwende physische Muster oder eine unterstützte Linker-Bindung.
 
+## Kurze Meldung statt Fehlliste
+
+Kann ein Auftrag nicht hergestellt werden, listet AE2 alles auf, was fehlt. Der Listenknopf links neben dem Bestätigungsbildschirm ersetzt diese Liste durch einen Satz wie *Nicht genug Rohstoffe für 64× Eisenbarren*. Ein weiterer Klick zeigt die Liste wieder. Der Knopf funktioniert auch ohne Router, ist anfangs aus und ändert nur deine eigene Anzeige.
+
 [Übersicht](index.md)

@@ -1,8 +1,16 @@
 # Changelog
 
-## Unreleased
+## 0.2.12-beta.1 - 2026-12-29
 
+- "Reversible recipes" now also finds recipes that accept several items. With a chisel mod installed, *iron block → 9 ingots* accepts every variant of the block and stayed in the pattern despite *Keep compressing*; gold, diamond, emerald and lapis blocks had the same problem. In such recipes the amounts have to mirror each other, so slabs and chiseled blocks stay. Patterns with this rule publish fewer recipes after the update: let running jobs that unpack such blocks finish first.
+- New button to the left of AE's crafting confirmation: when an order cannot be crafted, it shows one sentence, such as *Not enough resources to craft 64× Iron Ingot*, instead of the list of missing ingredients. It is off by default, works without a Tianshu router, and every player sets it for themselves (`craftConfirm.shortMissingMessage` in `aeallpattern-client.toml`).
 - ExtendedAE Plus Smart Doubling can group aggregate crafts into a single batch when all providers holding the pattern allow it. AE2 and Tianshu can both plan a request for 64 items as one 64x craft. Recipes that reuse an output as an input stay unscaled so one seed can supply successive runs.
+- Fix a crash right after the start when EMI is installed without JEI and without TooManyRecipeViewers. Scanning a machine still needs JEI, or EMI together with TooManyRecipeViewers.
+- Fix the All Pattern Linker and the Tianshu Pattern Router dropping nothing when mined: a pickaxe now gives the block back.
+- Machine scans with JEI keep the data of ingredients such as potions. When an item tag held exactly the scanned items, the pattern asked for new ones without that data. Patterns saved with such a tag repair themselves.
+- The hint in the search field of the management screen no longer has a dark shadow and stays inside the field. The button for a new rule says why it is off when the pattern holds 32 rules.
+- A broken packet can no longer make the server reserve gigabytes of memory.
+- Network protocol 7 sends the ordered item to the confirmation screen. Update clients and servers together.
 
 ## 0.2.11-beta.4 - 2026-12-27
 

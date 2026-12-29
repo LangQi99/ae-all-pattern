@@ -242,7 +242,9 @@ dependencies {
     compileOnly "mezz.jei:jei-${minecraft_version}-forge-api:${jei_version}"
     if (project.property('runtime_emi').toBoolean()) {
         modRuntimeOnly "maven.modrinth:emi:${emi_version}"
-        modRuntimeOnly "maven.modrinth:yFypjcfd:${tmrv_version}"
+        if (project.property('runtime_tmrv').toBoolean()) {
+            modRuntimeOnly "maven.modrinth:yFypjcfd:${tmrv_version}"
+        }
     } else if (project.property('runtime_jei').toBoolean()) {
         modRuntimeOnly "mezz.jei:jei-${minecraft_version}-forge:${jei_version}"
     }
@@ -293,6 +295,7 @@ dependencies {
         modRuntimeOnly "maven.modrinth:uJ9afomy:VGhHOKsP"
         modRuntimeOnly "maven.modrinth:M5jhzZXH:bdl88uT0"
         modRuntimeOnly "maven.modrinth:ArHeh5Fz:mpt9LSEi"
+        modRuntimeOnly "maven.modrinth:jjuIRIVr:SH2D1n3s"
     }
     // ExtendedAE Plus 1.6.x requires ExtendedAE 1.4.6 or newer. Keep this
     // profile on that declared compatibility baseline. Plus 1.6.2 added a

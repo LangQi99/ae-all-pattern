@@ -43,7 +43,7 @@ Let running crafting jobs finish before you change the list. Patterns whose lead
 
 Three optional rules clean up the recipe set of one pattern. All are off by default and are set per pattern in its settings (also on the selection screen's settings page).
 
-- **Reversible recipes**: *Off*, *Keep compressing* or *Drop both*. An exact inverse pair such as 9 ingots to 1 block and 1 block back to 9 ingots counts as reversible. *Keep compressing* keeps the many-to-one direction; 1 to 1 pairs are only removed by *Drop both*.
+- **Reversible recipes**: *Off*, *Keep compressing* or *Drop both*. An exact inverse pair such as 9 ingots to 1 block and 1 block back to 9 ingots counts as reversible, also when a recipe accepts several variants of the block, as with chisel mods. *Keep compressing* keeps the many-to-one direction; 1 to 1 pairs are only removed by *Drop both*, variant swaps never.
 - **Merge duplicate recipes**: recipes with identical inputs and outputs but different IDs are merged; the one with the smallest recipe ID is kept.
 - **Skip recipes with hidden items**: skips recipes whose output is hidden in JEI or where a whole input slot is hidden. Only works for patterns created from a JEI scan.
 

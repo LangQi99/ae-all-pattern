@@ -115,6 +115,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.tags.ItemTags;
 import net.minecraft.world.item.context.UseOnContext;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.material.Fluids;
 import net.minecraft.world.level.block.entity.BlockEntity;
@@ -220,6 +221,22 @@ public final class CoreGameTests {
                     return;
                 }
             }
+        }
+        helper.succeed();
+    }
+
+    /** Both blocks drop nothing without the right tool, so a pickaxe has to be the right one. */
+    @GameTest(template = "empty", timeoutTicks = 40)
+    public static void aPickaxeMinesTheBlocksOfThisMod(GameTestHelper helper) {
+        BlockPos pos = new BlockPos(1, 1, 1);
+        var player = net.neoforged.neoforge.common.util.FakePlayerFactory.get(helper.getLevel(),
+                new com.mojang.authlib.GameProfile(UUID.randomUUID(), "aap-mining-test"));
+        player.setGameMode(GameType.SURVIVAL);
+        player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.STONE_PICKAXE));
+        for (Block block : List.of(ModBlocks.PATTERN_LINKER.get(), ModBlocks.TIANSHU_PATTERN_SELECTOR.get())) {
+            helper.setBlock(pos, block);
+            helper.assertTrue(player.gameMode.destroyBlock(helper.absolutePos(pos)), "could not mine " + block);
+            helper.assertItemEntityPresent(block.asItem(), pos, 2.0);
         }
         helper.succeed();
     }

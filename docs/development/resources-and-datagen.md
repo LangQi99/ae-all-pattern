@@ -33,7 +33,7 @@ data/aeallpattern/tags/
 - 拆除时应该保留的 Data Component 有 `copy_components` 或对应掉落策略。
 - 资源 JSON 可解析，不包含旧版本目录名。
 
-旧项目出现过“有 loot table 但缺 mineable tag，实际挖掘不掉落”问题；校验必须检查完整链路，而不是只检查一个文件存在。
+旧项目出现过“有 loot table 但缺 mineable tag，实际挖掘不掉落”问题；校验必须检查完整链路，而不是只检查一个文件存在。挖掘标签属于原版命名空间，文件放在 `data/minecraft/tags/block/mineable/`；0.2.12 之前它在 `data/aeallpattern/` 下，游戏不会读取。GameTest `aPickaxeMinesTheBlocksOfThisMod` 用石镐挖掘两种方块并检查掉落。
 
 ## 纹理与模型
 

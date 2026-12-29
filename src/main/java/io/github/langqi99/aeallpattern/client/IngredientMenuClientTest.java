@@ -304,15 +304,22 @@ final class IngredientMenuClientTest {
 
     /** Draws the screen once with the mouse on the widget and collects the tooltips of one line. */
     private static List<Component> tooltips(Minecraft minecraft, AbstractWidget widget) {
-        List<Component> found = new ArrayList<>();
-        GuiGraphics graphics = new GuiGraphics(minecraft, minecraft.renderBuffers().bufferSource()) {
-            @Override
-            public void renderTooltip(Font font, Component text, int x, int y) {
-                found.add(text);
-            }
-        };
+        TooltipCollector graphics = new TooltipCollector(minecraft);
         minecraft.screen.render(graphics, widget.getX() + 2, widget.getY() + 2, 0);
-        return found;
+        return graphics.found;
+    }
+
+    private static final class TooltipCollector extends GuiGraphics {
+        private final List<Component> found = new ArrayList<>();
+
+        private TooltipCollector(Minecraft minecraft) {
+            super(minecraft, minecraft.renderBuffers().bufferSource());
+        }
+
+        @Override
+        public void renderTooltip(Font font, Component text, int x, int y) {
+            found.add(text);
+        }
     }
 
     private static void click(AbstractWidget widget) {

@@ -3476,6 +3476,103 @@ public final class CoreGameTests {
         });
     }
 
+    /** The centre comes first, then one item per pedestal, each led by the ingredient of its own slot. */
+    @GameTest(template = "empty", timeoutTicks = 100)
+    public static void mePackagingProviderBuildsCombinationPackages(GameTestHelper helper) {
+        var providerBlock = BuiltInRegistries.BLOCK.getOptional(
+                ResourceLocation.fromNamespaceAndPath("packagedauto", "packaging_provider"));
+        ResourceLocation combination = ResourceLocation.fromNamespaceAndPath("extendedcrafting", "combination");
+        ResourceLocation crafter = ResourceLocation.fromNamespaceAndPath("packagedexcrafting", "combination_crafter");
+        if (providerBlock.isEmpty() || !BuiltInRegistries.RECIPE_SERIALIZER.containsKey(combination)
+                || !BuiltInRegistries.BLOCK.containsKey(crafter)) {
+            helper.succeed();
+            return;
+        }
+        ResourceLocation recipeId = ResourceLocation.fromNamespaceAndPath("aeallpattern", "combination_package");
+        var recipe = plankCombinationRecipe(helper, recipeId);
+        // The slots as a scan stores them: one per ingredient, in the order of the recipe viewer.
+        List<AggregateInputSlot> slots = List.of(
+                new AggregateInputSlot(List.of(stack(Items.ACACIA_PLANKS, 1)),
+                        Optional.of(ResourceLocation.fromNamespaceAndPath("minecraft", "planks"))),
+                new AggregateInputSlot(
+                        List.of(stack(Items.BIRCH_PLANKS, 1), stack(Items.OAK_PLANKS, 1)), Optional.empty()),
+                AggregateInputSlot.exact(stack(Items.REDSTONE, 1)),
+                AggregateInputSlot.exact(stack(Items.DIAMOND, 1)));
+        var server = helper.getLevel().getServer();
+        AggregatePatternRef ref = AggregatePatternLibrary.get(server).put(
+                server, crafter, "block.packagedexcrafting.combination_crafter", List.of(new AggregateRecipe(
+                        "combination-package", recipeId, AggregatePatternKind.PROCESSING,
+                        slots.stream().map(AggregateInputSlot::primary).toList(), slots,
+                        List.of(stack(Items.BARREL, 1)), 1)));
+        ItemStack aggregate = new ItemStack(ModItems.AGGREGATE_PATTERN.get());
+        aggregate.set(ModDataComponents.AGGREGATE_PATTERN.get(), ref);
+        ItemStack picked = aggregate.copy();
+        chooseIngredients(picked, forRecipe("combination-package", Items.BIRCH_PLANKS));
+        BlockPos providerPos = new BlockPos(1, 1, 0);
+        helper.setBlock(providerPos, providerBlock.get());
+        helper.runAfterDelay(5, () -> {
+            BlockEntity provider = Objects.requireNonNull(helper.getBlockEntity(providerPos));
+            withRecipe(server, recipe, () -> {
+                withPreference(List.of("minecraft"), () -> helper.assertValueEqual(
+                        combinationPackageItems(helper, provider, aggregate),
+                        itemKeys(Items.OAK_PLANKS, Items.BIRCH_PLANKS, Items.REDSTONE, Items.DIAMOND),
+                        "wrong centre or pedestal items"));
+                withPreference(List.of("minecraft:spruce_planks", "minecraft:oak_planks"), () -> {
+                    helper.assertValueEqual(combinationPackageItems(helper, provider, aggregate),
+                            itemKeys(Items.SPRUCE_PLANKS, Items.OAK_PLANKS, Items.REDSTONE, Items.DIAMOND),
+                            "the package ignores the preferred ingredients");
+                    helper.assertValueEqual(combinationPackageItems(helper, provider, picked),
+                            itemKeys(Items.BIRCH_PLANKS, Items.BIRCH_PLANKS, Items.REDSTONE, Items.DIAMOND),
+                            "the package ignores the chosen ingredient");
+                });
+            });
+            helper.succeed();
+        });
+    }
+
+    /** The Linker reads the recipe the same way; the crafter then puts it on its pedestals. */
+    @GameTest(template = "empty", timeoutTicks = 80)
+    public static void combinationCrafterRunsItsDiscoveredRecipe(GameTestHelper helper) {
+        var crafter = BuiltInRegistries.BLOCK.getOptional(
+                ResourceLocation.fromNamespaceAndPath("packagedexcrafting", "combination_crafter"));
+        var pedestal = BuiltInRegistries.BLOCK.getOptional(
+                ResourceLocation.fromNamespaceAndPath("packagedexcrafting", "marked_pedestal"));
+        if (crafter.isEmpty() || pedestal.isEmpty()) {
+            helper.succeed();
+            return;
+        }
+        BlockPos crafterPos = new BlockPos(1, 1, 1);
+        helper.setBlock(crafterPos, crafter.get());
+        for (int x = 0; x < 3; x++) {
+            helper.setBlock(new BlockPos(x, 1, 0), pedestal.get());
+        }
+        BlockEntity machine = Objects.requireNonNull(helper.getBlockEntity(crafterPos));
+        var adapter = MachineAdapterRegistry.find(helper.getLevel(), machine).orElseThrow();
+        var recipe = plankCombinationRecipe(
+                helper, ResourceLocation.fromNamespaceAndPath("aeallpattern", "combination_linker"));
+        withRecipe(helper.getLevel().getServer(), recipe, () -> {
+            // Not through the index: it would keep a recipe that is gone after this tick.
+            List<RecipeSnapshot> discovered =
+                    adapter.discoverRecipes(helper.getLevel(), machine, 1).recipes();
+            helper.assertValueEqual(discovered.size(), 1, "the combination recipe was not discovered");
+            RecipeSnapshot snapshot = discovered.getFirst();
+            helper.assertTrue(adapter.insertRecipe(helper.getLevel(), bindingFor(helper, crafterPos, adapter),
+                            snapshot, snapshot.inputs()),
+                    "the combination crafter rejected its discovered recipe");
+        });
+        helper.succeed();
+    }
+
+    /** Extended Crafting brings no combination recipes of its own; packs add them. */
+    private static RecipeHolder<?> plankCombinationRecipe(GameTestHelper helper, ResourceLocation recipeId) {
+        return recipeFromJson(helper, recipeId, """
+                {"type": "extendedcrafting:combination", "power_cost": 1000, "input": {"tag": "minecraft:planks"},
+                 "ingredients": [[{"item": "minecraft:birch_planks"}, {"item": "minecraft:oak_planks"}],
+                                 {"item": "minecraft:redstone"}, {"item": "minecraft:diamond"}],
+                 "result": {"id": "minecraft:barrel"}}
+                """);
+    }
+
     private static RecipeHolder<?> plankTableRecipe(GameTestHelper helper, ResourceLocation recipeId) {
         return recipeFromJson(helper, recipeId, """
                 {"type": "extendedcrafting:shaped_table", "tier": 1, "pattern": ["PPP", "P P"],
@@ -3508,16 +3605,42 @@ public final class CoreGameTests {
 
     private static Set<AEKey> packageInputs(GameTestHelper helper, BlockEntity provider, ItemStack aggregate) {
         try {
-            Object handler = provider.getClass().getMethod("getItemHandler").invoke(provider);
-            handler.getClass().getMethod("setStackInSlot", int.class, ItemStack.class).invoke(handler, 0, aggregate);
-            List<?> packages = (List<?>) provider.getClass().getField("recipeList").get(provider);
-            helper.assertValueEqual(packages.size(), 1, "the provider did not publish exactly one package recipe");
-            List<?> inputs = (List<?>) packages.getFirst().getClass().getMethod("getInputs").invoke(packages.getFirst());
+            Object info = onlyPackage(helper, provider, aggregate);
+            List<?> inputs = (List<?>) info.getClass().getMethod("getInputs").invoke(info);
             return inputs.stream().map(input -> AEItemKey.of((ItemStack) input))
                     .collect(java.util.stream.Collectors.toSet());
         } catch (ReflectiveOperationException error) {
             throw new IllegalStateException("Unable to inspect the ME packaging provider", error);
         }
+    }
+
+    /** The centre item of the only package, then its pedestal items in order. */
+    private static List<AEItemKey> combinationPackageItems(
+            GameTestHelper helper, BlockEntity provider, ItemStack aggregate) {
+        try {
+            Object info = onlyPackage(helper, provider, aggregate);
+            List<AEItemKey> items = new ArrayList<>();
+            items.add(AEItemKey.of((ItemStack) info.getClass().getMethod("getCoreInput").invoke(info)));
+            for (Object pedestal : (List<?>) info.getClass().getMethod("getPedestalInputs").invoke(info)) {
+                items.add(AEItemKey.of((ItemStack) pedestal));
+            }
+            return items;
+        } catch (ReflectiveOperationException error) {
+            throw new IllegalStateException("Unable to inspect the ME packaging provider", error);
+        }
+    }
+
+    private static List<AEItemKey> itemKeys(net.minecraft.world.item.Item... items) {
+        return Arrays.stream(items).map(AEItemKey::of).toList();
+    }
+
+    private static Object onlyPackage(GameTestHelper helper, BlockEntity provider, ItemStack aggregate)
+            throws ReflectiveOperationException {
+        Object handler = provider.getClass().getMethod("getItemHandler").invoke(provider);
+        handler.getClass().getMethod("setStackInSlot", int.class, ItemStack.class).invoke(handler, 0, aggregate);
+        List<?> packages = (List<?>) provider.getClass().getField("recipeList").get(provider);
+        helper.assertValueEqual(packages.size(), 1, "the provider did not publish exactly one package recipe");
+        return packages.getFirst();
     }
 
     private static int packagingRecipeCount(GameTestHelper helper, BlockPos pos) {

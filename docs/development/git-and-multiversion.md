@@ -38,7 +38,7 @@ git worktree add -b mc/1.20.1 ../ae-all-pattern-1.20.1 origin/main
 
 ## 发布文件名
 
-一个 GitHub Release 可以包含多个版本，但文件名必须显式包含版本和加载器，例如：
+每个 GitHub Release 都同时包含 Forge 与 NeoForge 两个 JAR，不单独发布其中一个。文件名显式包含版本和加载器：
 
 ```text
 aeallpattern-1.21.1-neoforge-<version>.jar

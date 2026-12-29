@@ -58,7 +58,8 @@ public final class AeAllPatternMixinPlugin implements IMixinConfigPlugin {
             return "ae2lt";
         }
         if (mixin.endsWith("AdvPatternProviderLogicMixin")
-                || mixin.endsWith("AdvPatternEncoderMenuMixin")) {
+                || mixin.endsWith("AdvPatternEncoderMenuMixin")
+                || mixin.endsWith("AdvCraftingCpuLogicMixin")) {
             return "advanced_ae";
         }
         if (mixin.endsWith("StablePatternProviderLogicMixin")) {

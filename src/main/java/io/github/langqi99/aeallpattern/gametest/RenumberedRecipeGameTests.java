@@ -1,12 +1,30 @@
 package io.github.langqi99.aeallpattern.gametest;
 
+import appeng.api.crafting.IPatternDetails;
 import appeng.api.crafting.PatternDetailsHelper;
+import appeng.api.ids.AEComponents;
 import appeng.api.stacks.AEItemKey;
+import appeng.api.stacks.GenericStack;
+import appeng.blockentity.crafting.PatternProviderBlockEntity;
+import appeng.core.definitions.AEBlocks;
+import appeng.crafting.pattern.EncodedStonecuttingPattern;
+import appeng.me.service.CraftingService;
 import io.github.langqi99.aeallpattern.AeAllPattern;
+import io.github.langqi99.aeallpattern.ae.RestoredJobPatterns;
+import io.github.langqi99.aeallpattern.aggregate.AggregatePatternExpander;
+import io.github.langqi99.aeallpattern.aggregate.AggregatePatternKind;
+import io.github.langqi99.aeallpattern.aggregate.AggregatePatternLibrary;
+import io.github.langqi99.aeallpattern.aggregate.AggregatePatternRef;
+import io.github.langqi99.aeallpattern.aggregate.AggregateRecipe;
 import io.github.langqi99.aeallpattern.registry.ModDataComponents;
+import io.github.langqi99.aeallpattern.registry.ModItems;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 import java.util.function.Function;
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.NonNullList;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
@@ -81,6 +99,67 @@ public final class RenumberedRecipeGameTests {
                     "a recipe with another product was taken for " + product);
         }
         helper.succeed();
+    }
+
+    /** One stone can be cut into many things, so after ids have shifted, the id can name another product. */
+    @GameTest(template = "empty")
+    public static void stonecuttingRecipeWithAnotherProductIsNotPublished(GameTestHelper helper) {
+        var slabs = AggregatePatternExpander.expand(stoneSlabAggregate(helper, "stonecutting_slab_machine",
+                "stone_slab_from_stone_stonecutting"), helper.getLevel());
+        helper.assertTrue(slabs.size() == 1
+                        && slabs.getFirst().getPrimaryOutput().what().equals(AEItemKey.of(Items.STONE_SLAB)),
+                "the recipe of stone slabs was not published");
+        var stairs = AggregatePatternExpander.expand(stoneSlabAggregate(helper, "stonecutting_stairs_machine",
+                "stone_stairs_from_stone_stonecutting"), helper.getLevel());
+        helper.assertTrue(stairs.isEmpty(), "a recipe of stone stairs was published for stone slabs");
+        helper.succeed();
+    }
+
+    /** AE2 reads a stonecutting pattern by its recipe id alone, so the saved task can name another product. */
+    @GameTest(template = "empty", timeoutTicks = 100)
+    public static void savedStonecuttingTaskIsFoundByItsProduct(GameTestHelper helper) {
+        BlockPos providerPos = new BlockPos(1, 1, 1);
+        helper.setBlock(providerPos, AEBlocks.PATTERN_PROVIDER.block());
+        helper.setBlock(providerPos.south(), AEBlocks.CREATIVE_ENERGY_CELL.block());
+        helper.runAfterDelay(10, () -> {
+            PatternProviderBlockEntity provider = Objects.requireNonNull(helper.getBlockEntity(providerPos));
+            provider.getLogic().getPatternInv().setItemDirect(0, stoneSlabAggregate(helper,
+                    "stonecutting_saved_machine", "stone_slab_from_stone_stonecutting"));
+            IPatternDetails published = provider.getLogic().getAvailablePatterns().getFirst();
+
+            ItemStack saved = published.getDefinition().toStack();
+            var stored = Objects.requireNonNull(saved.get(AEComponents.ENCODED_STONECUTTING_PATTERN));
+            saved.set(AEComponents.ENCODED_STONECUTTING_PATTERN, new EncodedStonecuttingPattern(
+                    stored.input(), stored.output(), stored.canSubstitute(),
+                    ResourceLocation.parse("minecraft:stone_stairs_from_stone_stonecutting")));
+            var task = PatternDetailsHelper.decodePattern(AEItemKey.of(saved), helper.getLevel());
+            helper.assertTrue(task != null
+                            && task.getPrimaryOutput().what().equals(AEItemKey.of(Items.STONE_STAIRS)),
+                    "AE2 did not read the saved task as stone stairs");
+
+            Map<IPatternDetails, Long> tasks = new HashMap<>();
+            tasks.put(task, 3L);
+            var grid = Objects.requireNonNull(provider.getMainNode().getGrid());
+            new RestoredJobPatterns().restore(
+                    tasks, (CraftingService) grid.getCraftingService(), helper.getLevel().getGameTime());
+            helper.assertTrue(tasks.equals(Map.of(published, 3L)), "the task was not replaced: " + tasks);
+            helper.succeed();
+        });
+    }
+
+    /** One recipe that makes two stone slabs from stone, under the given recipe id. */
+    private static ItemStack stoneSlabAggregate(GameTestHelper helper, String machine, String recipeId) {
+        var server = helper.getLevel().getServer();
+        var recipe = new AggregateRecipe("stone-slab", ResourceLocation.withDefaultNamespace(recipeId),
+                AggregatePatternKind.STONECUTTING,
+                List.of(new GenericStack(AEItemKey.of(Items.STONE), 1)),
+                List.of(new GenericStack(AEItemKey.of(Items.STONE_SLAB), 2)), 1);
+        AggregatePatternRef ref = AggregatePatternLibrary.get(server).put(
+                server, ResourceLocation.fromNamespaceAndPath(AeAllPattern.MOD_ID, machine),
+                "block.aeallpattern.native_pattern_test_machine", List.of(recipe));
+        ItemStack aggregate = new ItemStack(ModItems.AGGREGATE_PATTERN.get());
+        aggregate.set(ModDataComponents.AGGREGATE_PATTERN.get(), ref);
+        return aggregate;
     }
 
     /**

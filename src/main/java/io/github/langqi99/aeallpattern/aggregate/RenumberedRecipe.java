@@ -4,6 +4,8 @@ import appeng.api.crafting.IPatternDetails;
 import appeng.api.crafting.PatternDetailsHelper;
 import appeng.api.ids.AEComponents;
 import appeng.api.stacks.AEItemKey;
+import appeng.api.stacks.AEKey;
+import appeng.crafting.pattern.AEStonecuttingPattern;
 import appeng.crafting.pattern.EncodedCraftingPattern;
 import appeng.crafting.pattern.EncodedSmithingTablePattern;
 import appeng.crafting.pattern.EncodedStonecuttingPattern;
@@ -56,6 +58,22 @@ public final class RenumberedRecipe {
         AEItemKey present = AEItemKey.of(withRecipe(definition, recipe.orElseThrow()));
         // Under the stored id AE2 has just failed.
         return definition.equals(present) ? null : PatternDetailsHelper.decodePattern(present, level);
+    }
+
+    /**
+     * What the pattern made when it was saved. AE2 reads a stonecutting pattern by its recipe id alone, so after ids
+     * have shifted it can show another product than the stored one. Must not throw: a crafting CPU asks in its tick.
+     */
+    public static AEKey product(IPatternDetails pattern) {
+        AEKey made = pattern.getPrimaryOutput().what();
+        if (pattern instanceof AEStonecuttingPattern) {
+            var encoded = pattern.getDefinition().get(AEComponents.ENCODED_STONECUTTING_PATTERN);
+            AEItemKey stored = encoded == null ? null : AEItemKey.of(encoded.output());
+            if (stored != null && !(made instanceof AEItemKey item && item.getItem() == stored.getItem())) {
+                return stored;
+            }
+        }
+        return made;
     }
 
     /** Whether both are one pattern of this mod, also when its recipe has got another id in the meantime. */

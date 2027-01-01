@@ -75,7 +75,7 @@ public final class RestoredJobPatterns {
             if (provided && own == task || !isVirtual(task)) {
                 continue;
             }
-            var candidates = craftingFor.apply(task.getPrimaryOutput().what());
+            var candidates = craftingFor.apply(RenumberedRecipe.product(task));
             IPatternDetails next = find(own, candidates, tasks.keySet(), RenumberedRecipe::isSamePattern);
             if (next != null) {
                 ownPatterns.remove(task);

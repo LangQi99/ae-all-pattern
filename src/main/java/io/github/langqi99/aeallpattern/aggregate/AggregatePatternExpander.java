@@ -929,7 +929,9 @@ public final class AggregatePatternExpander {
         }
         AEItemKey input = acceptedItem(aggregate, recipe.getIngredients().getFirst()::test, level);
         AEItemKey output = itemKey(aggregate.outputs().getFirst());
-        if (input == null || output == null) {
+        // One item can be cut into many things, and after ids have shifted this one can name another of them.
+        if (input == null || output == null
+                || !recipe.getResultItem(level.registryAccess()).is(output.getItem())) {
             return ItemStack.EMPTY;
         }
         return PatternDetailsHelper.encodeStonecuttingPattern(

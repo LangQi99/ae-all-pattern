@@ -78,17 +78,18 @@ public final class RenumberedRecipe {
 
     /** Whether both are one pattern of this mod, also when its recipe has got another id in the meantime. */
     public static boolean isSamePattern(IPatternDetails first, IPatternDetails second) {
-        String id = id(first);
-        return id != null && id.equals(id(second)) && haveSameContent(first, second);
+        String id = ownId(first);
+        return id != null && id.equals(ownId(second)) && haveSameContent(first, second);
     }
 
     /**
-     * Whether two patterns of this mod are one craft under two recipe ids: they make the same from the same, with the
-     * same settings and, for the Pattern Linker, in the same machine.
+     * Whether one pattern of this mod can stand in for the other: they make the same from the same, with the same
+     * settings. A machine recipe of an aggregate pattern has only itself under another selection or other rules,
+     * because another machine may make the product only by chance.
      */
     public static boolean isSameCraft(IPatternDetails first, IPatternDetails second) {
-        String id = idWithoutRecipe(first);
-        return id != null && id.equals(idWithoutRecipe(second)) && haveSameContent(first, second)
+        String id = craftId(first);
+        return id != null && id.equals(craftId(second)) && haveSameContent(first, second)
                 // Stonecutting and smithing patterns do not store how much they make.
                 && first.getOutputs().equals(second.getOutputs());
     }
@@ -97,13 +98,23 @@ public final class RenumberedRecipe {
         return pattern.getDefinition().get(ModDataComponents.VIRTUAL_PATTERN_ID.get());
     }
 
-    /** Null for the machine recipes of an aggregate pattern: they name no recipe, so their own pattern stays. */
-    private static @Nullable String idWithoutRecipe(IPatternDetails pattern) {
+    /** An aggregate child keeps its id when its recipe gets another one. A Pattern Linker recipe keeps its machine. */
+    private static @Nullable String ownId(IPatternDetails pattern) {
         String id = id(pattern);
-        return id != null && (id.startsWith(AggregatePatternExpander.LINKER)
-                        || pattern.getDefinition().get(AEComponents.ENCODED_PROCESSING_PATTERN) == null)
-                ? AggregatePatternExpander.withoutRecipe(id)
-                : null;
+        return id != null && id.startsWith(AggregatePatternExpander.LINKER)
+                ? AggregatePatternExpander.withoutHash(id)
+                : id;
+    }
+
+    /** What a stand-in must have in its id as well. */
+    private static @Nullable String craftId(IPatternDetails pattern) {
+        String id = id(pattern);
+        if (id == null) {
+            return null;
+        }
+        boolean aggregateMachine = !id.startsWith(AggregatePatternExpander.LINKER)
+                && pattern.getDefinition().get(AEComponents.ENCODED_PROCESSING_PATTERN) != null;
+        return aggregateMachine ? AggregatePatternExpander.withoutHash(id) : AggregatePatternExpander.settingsOf(id);
     }
 
     private static boolean haveSameContent(IPatternDetails first, IPatternDetails second) {

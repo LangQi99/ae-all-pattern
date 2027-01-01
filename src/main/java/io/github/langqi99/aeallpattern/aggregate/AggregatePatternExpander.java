@@ -59,6 +59,9 @@ public final class AggregatePatternExpander {
             Registries.ITEM, ResourceLocation.fromNamespaceAndPath("aeallpattern", "processing_catalysts"));
     /** Starts the id of a pattern that a Pattern Linker publishes; the id of the bound machine follows. */
     public static final String LINKER = "linker:";
+    /** Start the hash of the selection or of the rules in the ids of all children of an aggregate pattern. */
+    private static final String SELECTION = ":sel=";
+    private static final String RULES = ":rules=";
     /** Starts the settings in the id of a published pattern. */
     private static final String OPTIONS = ":options=";
 
@@ -241,10 +244,10 @@ public final class AggregatePatternExpander {
             return "";
         }
         if (rules.hasRulesOrOptions()) {
-            return ":rules=" + Integer.toUnsignedString(compiled.stableHash(), 16);
+            return RULES + Integer.toUnsignedString(compiled.stableHash(), 16);
         }
         AggregatePatternSelection legacy = rules.legacySelection(currentIds);
-        return legacy.isAllEnabled() ? "" : ":sel=" + Integer.toUnsignedString(legacy.hashCode(), 16);
+        return legacy.isAllEnabled() ? "" : SELECTION + Integer.toUnsignedString(legacy.hashCode(), 16);
     }
 
     private static Map<CacheKey, Expansion> expansionCache(MinecraftServer server) {
@@ -847,19 +850,23 @@ public final class AggregatePatternExpander {
         return value.substring(0, 159 - suffix.length()) + ":" + suffix;
     }
 
+    /** The settings in an id made by {@link #virtualPatternId}. An id that had to be cut only equals itself. */
+    static String settingsOf(String virtualPatternId) {
+        return virtualPatternId.substring(Math.max(0, virtualPatternId.lastIndexOf(OPTIONS)));
+    }
+
     /**
-     * What an id made by {@link #virtualPatternId} says besides the recipe: the settings and, for the Pattern Linker,
-     * the machine. An id that had to be cut only equals itself.
+     * An id made by {@link #virtualPatternId} without the hash that can change while the recipe stays the same: for
+     * the Pattern Linker the one that covers the recipe id, otherwise the one of the selection or the rules.
      */
-    static String withoutRecipe(String virtualPatternId) {
+    static String withoutHash(String virtualPatternId) {
         int options = virtualPatternId.lastIndexOf(OPTIONS);
-        if (options < 0) {
-            return virtualPatternId;
-        }
-        int source = virtualPatternId.startsWith(LINKER)
-                ? virtualPatternId.indexOf(':', LINKER.length())
-                : virtualPatternId.indexOf(':');
-        return virtualPatternId.substring(0, source) + virtualPatternId.substring(options);
+        int hash = virtualPatternId.startsWith(LINKER)
+                ? virtualPatternId.lastIndexOf(':', options - 1)
+                : Math.max(virtualPatternId.indexOf(SELECTION), virtualPatternId.indexOf(RULES));
+        return hash < 0 || options < hash
+                ? virtualPatternId
+                : virtualPatternId.substring(0, hash) + virtualPatternId.substring(options);
     }
 
     private static ItemStack encode(

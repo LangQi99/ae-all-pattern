@@ -15,6 +15,7 @@ import io.github.langqi99.aeallpattern.aggregate.AggregatePatternExpander;
 import io.github.langqi99.aeallpattern.aggregate.AggregatePatternKind;
 import io.github.langqi99.aeallpattern.aggregate.AggregatePatternLibrary;
 import io.github.langqi99.aeallpattern.aggregate.AggregatePatternRef;
+import io.github.langqi99.aeallpattern.aggregate.AggregatePatternSelection;
 import io.github.langqi99.aeallpattern.aggregate.AggregateRecipe;
 import io.github.langqi99.aeallpattern.registry.ModDataComponents;
 import io.github.langqi99.aeallpattern.registry.ModItems;
@@ -24,8 +25,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.function.Function;
+import java.util.stream.Stream;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.NonNullList;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.resources.ResourceLocation;
@@ -147,16 +150,68 @@ public final class RenumberedRecipeGameTests {
         });
     }
 
+    /**
+     * KubeJS numbers recipes anew on every load. A scan then finds them in another order, which changes the hash of
+     * the selection, and with it the ids of all recipes of the pattern.
+     */
+    @GameTest(template = "empty", timeoutTicks = 100)
+    public static void machineTaskIsFoundUnderAnotherSelectionHash(GameTestHelper helper) {
+        BlockPos providerPos = new BlockPos(1, 1, 1);
+        helper.setBlock(providerPos, AEBlocks.PATTERN_PROVIDER.block());
+        helper.setBlock(providerPos.south(), AEBlocks.CREATIVE_ENERGY_CELL.block());
+        helper.runAfterDelay(10, () -> {
+            PatternProviderBlockEntity provider = Objects.requireNonNull(helper.getBlockEntity(providerPos));
+            ItemStack aggregate = aggregate(helper, "reordered_machine",
+                    machineRecipes("", Items.BRICKS, Items.STONE, Items.GLASS, Items.PAPER, Items.BOOK));
+            aggregate.set(ModDataComponents.AGGREGATE_PATTERN_SELECTION.get(),
+                    new AggregatePatternSelection(false, List.of("stone", "glass")));
+            provider.getLogic().getPatternInv().setItemDirect(0, aggregate);
+            provider.getLogic().updatePatterns();
+            helper.assertTrue(provider.getLogic().getAvailablePatterns().size() == 3, "expected all but stone and glass");
+            IPatternDetails before = provider.getLogic().getAvailablePatterns().getFirst();
+
+            aggregate(helper, "reordered_machine",
+                    machineRecipes("_2", Items.BRICKS, Items.GLASS, Items.STONE, Items.PAPER, Items.BOOK));
+            provider.getLogic().updatePatterns();
+            IPatternDetails after = provider.getLogic().getAvailablePatterns().getFirst();
+            helper.assertFalse(before.equals(after), "the scan changed no id, so this test proves nothing");
+
+            Map<IPatternDetails, Long> tasks = new HashMap<>(Map.of(before, 3L));
+            var crafting = (CraftingService) Objects.requireNonNull(provider.getMainNode().getGrid())
+                    .getCraftingService();
+            var restored = new RestoredJobPatterns();
+            restored.restore(tasks, crafting, 0);
+            restored.restore(tasks, crafting, 600);
+            helper.assertTrue(tasks.equals(Map.of(after, 3L)), "the task was not replaced");
+            helper.succeed();
+        });
+    }
+
+    /** Each product from one cobblestone, under the ids that a scan finds with this number. */
+    private static List<AggregateRecipe> machineRecipes(String number, Item... products) {
+        return Stream.of(products).map(product -> {
+            String id = BuiltInRegistries.ITEM.getKey(product).getPath() + number;
+            return new AggregateRecipe(
+                    id, ResourceLocation.fromNamespaceAndPath(AeAllPattern.MOD_ID, id), AggregatePatternKind.PROCESSING,
+                    List.of(new GenericStack(AEItemKey.of(Items.COBBLESTONE), 1)),
+                    List.of(new GenericStack(AEItemKey.of(product), 1)), 1);
+        }).toList();
+    }
+
     /** One recipe that makes two stone slabs from stone, under the given recipe id. */
     private static ItemStack stoneSlabAggregate(GameTestHelper helper, String machine, String recipeId) {
-        var server = helper.getLevel().getServer();
-        var recipe = new AggregateRecipe("stone-slab", ResourceLocation.withDefaultNamespace(recipeId),
-                AggregatePatternKind.STONECUTTING,
+        return aggregate(helper, machine, List.of(new AggregateRecipe(
+                "stone-slab", ResourceLocation.withDefaultNamespace(recipeId), AggregatePatternKind.STONECUTTING,
                 List.of(new GenericStack(AEItemKey.of(Items.STONE), 1)),
-                List.of(new GenericStack(AEItemKey.of(Items.STONE_SLAB), 2)), 1);
+                List.of(new GenericStack(AEItemKey.of(Items.STONE_SLAB), 2)), 1)));
+    }
+
+    /** Stores the recipes as the scan of this machine. */
+    private static ItemStack aggregate(GameTestHelper helper, String machine, List<AggregateRecipe> recipes) {
+        var server = helper.getLevel().getServer();
         AggregatePatternRef ref = AggregatePatternLibrary.get(server).put(
                 server, ResourceLocation.fromNamespaceAndPath(AeAllPattern.MOD_ID, machine),
-                "block.aeallpattern.native_pattern_test_machine", List.of(recipe));
+                "block.aeallpattern.native_pattern_test_machine", recipes);
         ItemStack aggregate = new ItemStack(ModItems.AGGREGATE_PATTERN.get());
         aggregate.set(ModDataComponents.AGGREGATE_PATTERN.get(), ref);
         return aggregate;

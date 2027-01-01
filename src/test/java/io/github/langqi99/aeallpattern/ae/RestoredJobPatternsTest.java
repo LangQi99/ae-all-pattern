@@ -132,7 +132,10 @@ class RestoredJobPatternsTest {
         assertEquals(Map.of(paper, 3L), tasks);
     }
 
-    /** The id of a Pattern Linker recipe is a hash of all its data, the recipe id included. */
+    /**
+     * The id of a Pattern Linker recipe is a hash of all its data, the recipe id included. The machine and the craft
+     * tell that it is the same one.
+     */
     @Test
     void aRecipeOfThePatternLinkerIsKnownByWhatItMakesFromWhat() {
         IPatternDetails renumbered = new Decoded(definition("linker:furnace:after:options=1:inputs=a", "paper", ""));
@@ -141,9 +144,25 @@ class RestoredJobPatternsTest {
         Map<IPatternDetails, Long> tasks =
                 tasks(new Decoded(definition("linker:furnace:before:options=1:inputs=a", "paper", "")), 3L);
 
-        network.run(tasks, 0, 700);
+        network.restore(tasks, 100);
 
         assertEquals(Map.of(renumbered, 3L), tasks);
+    }
+
+    /** The chunk of a bound machine can load long after the crafting CPU. Any other one can do its work. */
+    @Test
+    void anotherMachineOfThePatternLinkerStandsIn() {
+        IPatternDetails smoker = new Decoded(definition("linker:smoker:after:options=1:inputs=a", "paper", ""));
+        network.publish(smoker);
+        Map<IPatternDetails, Long> tasks =
+                tasks(new Decoded(definition("linker:furnace:before:options=1:inputs=a", "paper", "")), 3L);
+        network.run(tasks, 0, 700);
+        assertEquals(Map.of(smoker, 3L), tasks);
+
+        IPatternDetails furnace = new Decoded(definition("linker:furnace:after:options=1:inputs=a", "paper", ""));
+        network.publish(furnace);
+        network.run(tasks, 700, 720);
+        assertEquals(Map.of(furnace, 3L), tasks);
     }
 
     /** Another provider can offer the same craft while the job's own pattern is still being expanded. */
@@ -210,10 +229,7 @@ class RestoredJobPatternsTest {
         assertEquals(Map.of(other, 3L, gone, 1L), tasks);
     }
 
-    /**
-     * Machine recipes of an aggregate pattern name no recipe id, so their own pattern always comes back. Another
-     * machine may make the product only by chance, or its provider may refuse doubled crafts.
-     */
+    /** Another machine may make the product only by chance, or its provider may refuse doubled crafts. */
     @Test
     void aMachineRecipeWaitsForItsOwnPattern() {
         AggregatePatternDetails own = child("aggregate:furnace:options=1", "paper", "");
@@ -226,6 +242,24 @@ class RestoredJobPatternsTest {
         network.run(tasks, 0, 1400);
 
         assertEquals(Map.of(single, 3L, doubled, 1L), tasks);
+    }
+
+    /** A scan can change the hash of the selection or the rules, and with it the ids of all recipes of a pattern. */
+    @Test
+    void aMachineRecipeIsKnownUnderOtherRules() {
+        AggregatePatternDetails all = child("aggregate:furnace:options=1", "paper", "");
+        Map<IPatternDetails, Long> tasks = tasks(new Decoded(all.getDefinition()), 3L);
+        tasks.put(new Decoded(new ScaledAggregatePatternDetails(all, 64).getDefinition()), 1L);
+
+        AggregatePatternDetails selected = child("aggregate:furnace:sel=b2:options=1", "paper", "");
+        network.publish(child("aggregate:blast-furnace:sel=b2:options=1", "paper", ""), selected);
+        network.run(tasks, 0, 700);
+        assertEquals(Map.of(selected, 3L, new ScaledAggregatePatternDetails(selected, 64), 1L), tasks);
+
+        AggregatePatternDetails ruled = child("aggregate:furnace:rules=c3:options=1", "paper", "");
+        network.publishOnly(child("aggregate:furnace:rules=c3:options=2", "paper", ""), ruled);
+        network.run(tasks, 700, 1400);
+        assertEquals(Map.of(ruled, 3L, new ScaledAggregatePatternDetails(ruled, 64), 1L), tasks);
     }
 
     /** A stonecutting pattern does not say how many pieces it makes. */

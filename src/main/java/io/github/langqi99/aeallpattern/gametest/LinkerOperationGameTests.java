@@ -1,13 +1,16 @@
 package io.github.langqi99.aeallpattern.gametest;
 
 import appeng.api.config.Actionable;
+import appeng.api.crafting.IPatternDetails;
 import appeng.api.networking.security.IActionSource;
 import appeng.api.stacks.AEKey;
 import appeng.api.stacks.AEItemKey;
 import appeng.api.stacks.KeyCounter;
 import appeng.api.storage.MEStorage;
 import appeng.core.definitions.AEBlocks;
+import appeng.me.service.CraftingService;
 import io.github.langqi99.aeallpattern.AeAllPattern;
+import io.github.langqi99.aeallpattern.ae.RestoredJobPatterns;
 import io.github.langqi99.aeallpattern.aggregate.AggregatePatternConfigMenu;
 import io.github.langqi99.aeallpattern.aggregate.IntDataSlots;
 import io.github.langqi99.aeallpattern.binding.*;
@@ -15,7 +18,10 @@ import io.github.langqi99.aeallpattern.linker.*;
 import io.github.langqi99.aeallpattern.machine.MachineAdapterRegistry;
 import io.github.langqi99.aeallpattern.recipe.*;
 import io.github.langqi99.aeallpattern.registry.ModBlocks;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -361,6 +367,53 @@ public final class LinkerOperationGameTests {
                     "load balancing lost or duplicated input: " + first + "/" + other + " + " + buffer.recoverableDrops());
             helper.succeed();
         });
+    }
+
+    /** Any bound machine with the recipe can do the work of another one, whose chunk may load much later. */
+    @GameTest(template = "empty", timeoutTicks = 80)
+    public static void taskGoesOnInAnotherMachineAndReturns(GameTestHelper helper) {
+        var f = setup(helper);
+        BlockPos secondPos = new BlockPos(3, 1, 3);
+        helper.setBlock(secondPos, Blocks.FURNACE);
+        var level = helper.getLevel();
+        var second = level.getBlockEntity(helper.absolutePos(secondPos));
+        var adapter = MachineAdapterRegistry.find(level, second).orElseThrow();
+        var bindings = BindingSavedData.get(level.getServer());
+        bindings.put(new BindingRecord(1, UUID.randomUUID(), UUID.randomUUID(),
+                GlobalPos.of(level.dimension(), f.linker.getBlockPos()), GlobalPos.of(level.dimension(), second.getBlockPos()),
+                Direction.NORTH, BlockEntityFingerprint.of(f.linker), BlockEntityFingerprint.of(second),
+                adapter.id().toString(), adapter.schemaVersion(), level.getGameTime(), level.getGameTime()));
+        helper.runAfterDelay(10, () -> {
+            f.linker.refreshPatterns();
+            var crafting = (CraftingService) Objects.requireNonNull(f.linker.getMainNode().getGrid()).getCraftingService();
+            var both = rawIronPatterns(crafting);
+            helper.assertTrue(both.size() == 2, "expected one raw iron pattern per furnace, got " + both.size());
+            bindings.remove(f.binding.bindingId());
+            f.linker.refreshPatterns();
+            var left = rawIronPatterns(crafting);
+            helper.assertTrue(left.size() == 1, "the unbound furnace still offers its recipe");
+            var other = left.getFirst();
+            var own = both.stream().filter(pattern -> !pattern.equals(other)).findFirst().orElseThrow();
+
+            Map<IPatternDetails, Long> tasks = new HashMap<>(Map.of(own, 3L));
+            var restored = new RestoredJobPatterns();
+            restored.restore(tasks, crafting, 0);
+            helper.assertTrue(tasks.equals(Map.of(own, 3L)), "the own machine had no time to appear");
+            restored.restore(tasks, crafting, 600);
+            helper.assertTrue(tasks.equals(Map.of(other, 3L)), "the task waits for a machine that is gone");
+
+            bindings.put(f.binding);
+            f.linker.refreshPatterns();
+            restored.restore(tasks, crafting, 620);
+            helper.assertTrue(tasks.equals(Map.of(own, 3L)), "the task did not return to its own machine");
+            helper.succeed();
+        });
+    }
+
+    private static List<IPatternDetails> rawIronPatterns(CraftingService crafting) {
+        return crafting.getCraftingFor(AEItemKey.of(Items.IRON_INGOT)).stream()
+                .filter(pattern -> pattern.getInputs()[0].getPossibleInputs()[0].what().equals(AEItemKey.of(Items.RAW_IRON)))
+                .toList();
     }
 
     @GameTest(template = "empty", timeoutTicks = 80)

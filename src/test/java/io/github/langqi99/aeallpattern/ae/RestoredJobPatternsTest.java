@@ -262,6 +262,21 @@ class RestoredJobPatternsTest {
         assertEquals(Map.of(ruled, 3L, new ScaledAggregatePatternDetails(ruled, 64), 1L), tasks);
     }
 
+    /** Smart Doubling plans tasks for many crafts at once, while providers publish the pattern of a single one. */
+    @Test
+    void aDoubledTaskIsKnownUnderOtherRules() {
+        AggregatePatternDetails own = child("aggregate:furnace:options=1", "paper", "");
+        Map<IPatternDetails, Long> tasks = tasks(new ScaledAggregatePatternDetails(own, 64), 3L);
+        AggregatePatternDetails selected = child("aggregate:furnace:sel=b2:options=1", "paper", "");
+        network.publish(selected);
+        network.run(tasks, 0, 700);
+        assertEquals(Map.of(new ScaledAggregatePatternDetails(selected, 64), 3L), tasks);
+
+        network.publishOnly(own);
+        network.run(tasks, 700, 720);
+        assertEquals(Map.of(new ScaledAggregatePatternDetails(own, 64), 3L), tasks);
+    }
+
     /** A stonecutting pattern does not say how many pieces it makes. */
     @Test
     void anotherAmountIsAnotherCraft() {

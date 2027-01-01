@@ -156,15 +156,16 @@ public final class UniversalAggregatePublication {
                 publishFiltered(provider, published, marker, expansion, result);
                 continue;
             }
-            if (expansion == null || expansion.children().isEmpty()) {
-                // Nothing to publish yet: the marker keeps the first child available, exactly as
-                // the explicit provider mixins do while a cold expansion has produced nothing.
-                result.add(marker);
-                continue;
+            List<IPatternDetails> children = expansion == null ? List.of() : expansion.children();
+            boolean complete = expansion != null && expansion.complete();
+            if (children.isEmpty()) {
+                // Nothing is expanded yet. The first child goes to the grid, not the marker: a job keeps the
+                // pattern it was planned with, and the marker is gone once the others follow.
+                children = List.of(marker.delegate());
+                complete = false;
             }
-            if (HostPatternListAugmenter.augment(provider, published, marker, expansion.children(),
-                    expansion.complete())) {
-                result.addAll(expansion.children());
+            if (HostPatternListAugmenter.augment(provider, published, marker, children, complete)) {
+                result.addAll(children);
                 logHandled(provider.getClass());
             } else {
                 // Fail closed: the host would refuse children it does not hold itself.

@@ -91,10 +91,16 @@ public abstract class PatternProviderLogicMixin {
                     // must never reach the network. A pending one needs no extra work here: the
                     // expandScheduled call above already registered the refresh that republishes
                     // the filtered children once the expansion completes.
-                    if (decoded instanceof AggregatePatternMarkerDetails marker && marker.isPlaceholder()) {
-                        continue;
+                    if (decoded instanceof AggregatePatternMarkerDetails marker) {
+                        if (marker.isPlaceholder()) {
+                            continue;
+                        }
+                        // A job keeps the pattern it was planned with. The first child stays when the others follow,
+                        // the marker would not.
+                        patterns.add(marker.delegate());
+                    } else if (decoded != null) {
+                        patterns.add(decoded);
                     }
-                    if (decoded != null) patterns.add(decoded);
                 } else {
                     patterns.addAll(expanded);
                 }

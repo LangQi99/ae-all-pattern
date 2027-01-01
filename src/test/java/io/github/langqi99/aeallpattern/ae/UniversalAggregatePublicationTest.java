@@ -262,17 +262,28 @@ class UniversalAggregatePublicationTest {
         assertEquals(List.of(before, first), host.patterns);
     }
 
+    /** A job ordered now keeps its pattern: the child stays when the marker gives way to the complete list. */
     @Test
-    void normalMarkerStaysPublishedWhileColdWithRulesOff() {
+    void firstChildIsPublishedWhileColdWithRulesOff() {
         var host = new CopyLogicHost();
         var before = pattern("before");
-        var marker = marker(pattern("delegate"));
+        var first = pattern("child-1");
+        var second = pattern("child-2");
+        var marker = marker(first);
         host.patterns.addAll(List.of(before, marker));
 
-        var result = UniversalAggregatePublication.publishWithStatus(host, host.getAvailablePatterns(),
+        var cold = UniversalAggregatePublication.publishWithStatus(host, host.getAvailablePatterns(),
                 ignored -> new UniversalAggregatePublication.Expansion(List.of(), false, false));
 
-        assertEquals(List.of(before, marker), result, "rules off must keep publishing the marker while cold");
+        assertEquals(List.of(before, first), cold, "the grid must see the first child, never the marker");
+        assertEquals(List.of(before, marker, first), host.patterns,
+                "the host must accept the child and keep the marker the completion refresh needs");
+
+        var complete = UniversalAggregatePublication.publishWithStatus(host, host.getAvailablePatterns(),
+                ignored -> new UniversalAggregatePublication.Expansion(List.of(first, second), true, false));
+
+        assertEquals(List.of(before, first, second), complete);
+        assertEquals(List.of(before, first, second), host.patterns);
     }
 
     /** Custom host list that cannot even be iterated. */

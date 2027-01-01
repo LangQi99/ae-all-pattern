@@ -3121,6 +3121,40 @@ public final class CoreGameTests {
         helper.succeed();
     }
 
+    /** The Pattern Linker saves its queue with recipe ids, and these can change when the server restarts. */
+    @GameTest(template = "empty", timeoutTicks = 80)
+    public static void packagedCrafterTakesQueuedRecipeUnderAnotherIdConditionally(GameTestHelper helper) {
+        var crafter = BuiltInRegistries.BLOCK.getOptional(
+                new ResourceLocation("packagedexcrafting", "ender_crafter"));
+        if (crafter.isEmpty()) {
+            helper.succeed();
+            return;
+        }
+        var level = helper.getLevel();
+        for (int index = 0; index < 3; index++) {
+            BlockPos pos = new BlockPos(index, 1, 0);
+            helper.setBlock(pos, crafter.get());
+            BlockEntity machine = Objects.requireNonNull(blockEntity(helper, pos));
+            var adapter = MachineAdapterRegistry.find(level, machine).orElseThrow();
+            BindingRecord binding = bindingFor(helper, pos, adapter);
+            var recipes = RecipeIndexService.catalog(level, machine, adapter).recipes();
+            RecipeSnapshot recipe = recipes.get(0);
+            ResourceLocation savedId = List.of(recipes.get(1).recipeId(), new ResourceLocation("minecraft", "oak_planks"),
+                    new ResourceLocation("aeallpattern", "no_such_recipe")).get(index);
+
+            var removed = new RecipeSnapshot(savedId, recipe.inputs(), new ItemStack(Items.BEDROCK),
+                    recipe.fingerprint(), recipe.processingTicks());
+            helper.assertFalse(adapter.insertRecipe(level, binding, removed, removed.inputs()),
+                    "a queued recipe that does not exist any more was replaced by another one");
+
+            var queued = new RecipeSnapshot(savedId, recipe.inputs(), recipe.output(),
+                    recipe.fingerprint(), recipe.processingTicks());
+            helper.assertTrue(adapter.insertRecipe(level, binding, queued, queued.inputs()),
+                    "the machine rejected " + recipe.recipeId() + " because it was queued as " + savedId);
+        }
+        helper.succeed();
+    }
+
     @GameTest(template = "empty", timeoutTicks = 80)
     public static void mePackagingProviderAcceptsAggregatePatternsConditionally(GameTestHelper helper) {
         var crafter = BuiltInRegistries.BLOCK.getOptional(

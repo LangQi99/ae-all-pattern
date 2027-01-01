@@ -21,6 +21,8 @@
 
 玩家登录不是配方重载，不能在每次登录重扫。真正的 `/reload`、数据包变化或 KubeJS 服务端脚本重载会让 RecipeManager 内容变化，必须清空旧代缓存并重建。旧 `IPatternDetails` 不得跨代继续发布。
 
+存档中的合成任务仍记录旧的配方 ID。AE2 无法读取的样板由 `RenumberedRecipe` 按原料与产物找到现在的 ID；`RestoredJobPatterns` 先寻找定义相同的已发布样板，约半分钟后才接受原料、产物和样板设置都相同的其他样板。
+
 ## 去重与冲突
 
 全局配方指纹与绑定调度键分离。全局 `RecipeFingerprint` 至少包含：

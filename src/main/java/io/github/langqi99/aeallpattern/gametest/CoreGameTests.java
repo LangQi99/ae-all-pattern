@@ -4774,6 +4774,34 @@ public final class CoreGameTests {
         });
     }
 
+    /** A job keeps the pattern it was planned with, so the one offered first must stay when the others follow. */
+    @GameTest(template = "empty", timeoutTicks = 400)
+    public static void firstRecipeKeepsItsProviderOnceAllAreExpanded(GameTestHelper helper) {
+        BlockPos providerPos = new BlockPos(1, 1, 1);
+        placePendingProvider(helper, providerPos);
+        helper.runAfterDelay(10, () -> {
+            PatternProviderBlockEntity provider = Objects.requireNonNull(blockEntity(helper, providerPos));
+            ItemStack aggregate = recipeFilterAggregate(helper, "first_recipe_machine");
+            var crafting = (appeng.me.service.CraftingService)
+                    Objects.requireNonNull(provider.getMainNode().getGrid()).getCraftingService();
+            AggregatePatternExpander.setSynchronous(false);
+            try {
+                provider.getLogic().getPatternInv().setItemDirect(0, aggregate);
+                var offered = crafting.getCraftingFor(AEItemKey.of(Items.IRON_BLOCK));
+                assertValueEqual(helper, offered.size(), 1, "the first recipe was not offered at once");
+                IPatternDetails planned = offered.iterator().next();
+                helper.assertTrue(
+                        tickExpansionsUntil(helper, () -> provider.getLogic().getAvailablePatterns().size() == 3),
+                        "provider never published every recipe");
+                helper.assertTrue(crafting.getProviders(planned).iterator().hasNext(),
+                        "a job planned with the first recipe lost its provider when the others followed");
+            } finally {
+                AggregatePatternExpander.setSynchronous(true);
+            }
+            helper.succeed();
+        });
+    }
+
     @GameTest(template = "empty", timeoutTicks = 400)
     public static void pendingAggregateRecoversAfterGenerationChange(GameTestHelper helper) {
         BlockPos providerPos = new BlockPos(1, 1, 1);

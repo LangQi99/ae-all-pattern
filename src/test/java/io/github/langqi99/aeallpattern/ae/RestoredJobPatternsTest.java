@@ -16,6 +16,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -281,6 +282,30 @@ class RestoredJobPatternsTest {
 
         network.run(tasks, 1400, 2100);
         assertEquals(Map.of(published, 3L), tasks);
+    }
+
+    /** AE2 removes a finished task from the job. A later task with the same pattern must not count as its stand-in. */
+    @Test
+    void aFinishedStandInLeavesNothingBehind() {
+        IPatternDetails first = new Decoded(definition("aggregate:first:options=1", "paper", "kjs/emerald"));
+        IPatternDetails second = new Decoded(definition("aggregate:second:options=1", "paper", "kjs/emerald_2"));
+        Map<IPatternDetails, Long> tasks = new LinkedHashMap<>();
+        tasks.put(first, 3L);
+        tasks.put(second, 1L);
+        network.run(tasks, 0, 600);
+
+        IPatternDetails ofSecond = child("aggregate:second:options=1", "paper", "kjs/emerald_2");
+        network.publish(ofSecond);
+        network.run(tasks, 600, 620);
+        assertEquals(Map.of(ofSecond, 3L, second, 1L), tasks);
+
+        tasks.remove(ofSecond);
+        network.run(tasks, 620, 640);
+        assertEquals(Map.of(ofSecond, 1L), tasks);
+
+        network.publish(child("aggregate:first:options=1", "paper", "kjs/emerald"));
+        network.run(tasks, 640, 660);
+        assertEquals(Map.of(ofSecond, 1L), tasks);
     }
 
     private static Map<IPatternDetails, Long> tasks(IPatternDetails pattern, long crafts) {

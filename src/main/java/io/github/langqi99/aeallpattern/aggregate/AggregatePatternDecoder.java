@@ -7,6 +7,7 @@ import appeng.api.stacks.AEItemKey;
 import appeng.api.stacks.GenericStack;
 import io.github.langqi99.aeallpattern.registry.ModDataComponents;
 import io.github.langqi99.aeallpattern.registry.ModItems;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.Level;
@@ -34,7 +35,10 @@ public final class AggregatePatternDecoder implements IPatternDetailsDecoder {
         }
         ItemStack stack = key.toStack();
         if (!isEncodedPattern(stack)) {
-            return null;
+            // AE2 reads the patterns of a saved crafting job itself, except when their recipe has a new id.
+            return stack.has(ModDataComponents.VIRTUAL_PATTERN_ID.get()) && level instanceof ServerLevel serverLevel
+                    ? RenumberedRecipe.read(key, serverLevel)
+                    : null;
         }
         // Only the first child is needed for a marker: expanding every child here would make
         // slot-validity checks pay the full aggregate cost on every decode (thousands of

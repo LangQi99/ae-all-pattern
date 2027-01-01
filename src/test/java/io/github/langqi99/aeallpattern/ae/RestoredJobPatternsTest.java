@@ -3,9 +3,12 @@ package io.github.langqi99.aeallpattern.ae;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import appeng.api.crafting.IPatternDetails;
+import appeng.api.ids.AEComponents;
 import appeng.api.stacks.AEItemKey;
 import appeng.api.stacks.AEKey;
 import appeng.api.stacks.GenericStack;
+import appeng.crafting.pattern.EncodedCraftingPattern;
+import appeng.crafting.pattern.EncodedProcessingPattern;
 import io.github.langqi99.aeallpattern.aggregate.AggregatePatternDetails;
 import io.github.langqi99.aeallpattern.aggregate.ScaledAggregatePatternDetails;
 import io.github.langqi99.aeallpattern.registry.ModDataComponents;
@@ -16,6 +19,8 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import org.junit.jupiter.api.BeforeAll;
@@ -108,9 +113,108 @@ class RestoredJobPatternsTest {
         network.restore(tasks(new Decoded(definition("planks")), 1L), 100);
         Map<IPatternDetails, Long> next = tasks(new Decoded(definition("bricks")), 3L);
 
-        network.restore(next, 101);
+        network.restore(next, 120);
 
         assertEquals(Map.of(child("bricks"), 3L), next);
+    }
+
+    /** KubeJS numbers the recipes of one product anew on every load: paper and feather swapped their ids. */
+    @Test
+    void aRecipeWithAnotherIdIsKnownByWhatItMakesFromWhat() {
+        IPatternDetails paper = child("aggregate:second:options=1", "paper", "kjs/emerald_2");
+        network.publish(child("aggregate:first:options=1", "feather", "kjs/emerald"), paper);
+        Map<IPatternDetails, Long> tasks =
+                tasks(new Decoded(definition("aggregate:first:options=1", "paper", "kjs/emerald")), 3L);
+
+        network.run(tasks, 0, 700);
+
+        assertEquals(Map.of(paper, 3L), tasks);
+    }
+
+    /** The id of a Pattern Linker recipe is a hash of all its data, the recipe id included. */
+    @Test
+    void aRecipeOfThePatternLinkerIsKnownByWhatItMakesFromWhat() {
+        IPatternDetails renumbered = new Decoded(definition("linker:furnace:after:options=1:inputs=a", "paper", ""));
+        network.publish(new Decoded(definition("linker:furnace:other:options=1:inputs=b", "feather", "")), renumbered);
+        Map<IPatternDetails, Long> tasks =
+                tasks(new Decoded(definition("linker:furnace:before:options=1:inputs=a", "paper", "")), 3L);
+
+        network.run(tasks, 0, 700);
+
+        assertEquals(Map.of(renumbered, 3L), tasks);
+    }
+
+    /** A second machine can offer the same craft while the job's own pattern is still being expanded. */
+    @Test
+    void theOwnPatternHasTimeToAppear() {
+        IPatternDetails decoded = new Decoded(definition("aggregate:furnace:options=1", "paper", ""));
+        network.publish(child("aggregate:blast-furnace:options=1", "paper", ""));
+        Map<IPatternDetails, Long> tasks = tasks(decoded, 3L);
+
+        network.run(tasks, 0, 590);
+        assertEquals(Map.of(decoded, 3L), tasks);
+
+        IPatternDetails own = child("aggregate:furnace:options=1", "paper", "");
+        network.publish(own);
+        network.run(tasks, 590, 620);
+        assertEquals(Map.of(own, 3L), tasks);
+    }
+
+    /** The first player who joins scans the recipes again, and the patterns get their present recipe ids. */
+    @Test
+    void aTaskIsFoundAgainWhenItsPatternChangesLater() {
+        network.publish(child("aggregate:second:options=1", "paper", "kjs/emerald_2"));
+        Map<IPatternDetails, Long> tasks =
+                tasks(new Decoded(definition("aggregate:first:options=1", "paper", "kjs/emerald")), 3L);
+        network.run(tasks, 0, 700);
+
+        IPatternDetails scanned = child("aggregate:first:options=1", "paper", "kjs/emerald_2");
+        network.publishOnly(scanned);
+        network.run(tasks, 700, 1400);
+
+        assertEquals(Map.of(scanned, 3L), tasks);
+    }
+
+    @Test
+    void otherSettingsAreAnotherCraft() {
+        IPatternDetails decoded = new Decoded(definition("aggregate:first:options=1", "paper", "kjs/emerald"));
+        network.publish(child("aggregate:first:options=2", "paper", "kjs/emerald"),
+                child("aggregate:first:options=1:inputs=a", "paper", "kjs/emerald"));
+        Map<IPatternDetails, Long> tasks = tasks(decoded, 3L);
+
+        network.run(tasks, 0, 1400);
+
+        assertEquals(Map.of(decoded, 3L), tasks);
+    }
+
+    /** If both took the only pattern, the crafts of one would be lost. */
+    @Test
+    void ofTwoTasksWithOneCraftTheSecondWaitsForTheFirst() {
+        IPatternDetails published = child("aggregate:third:options=1", "paper", "");
+        network.publish(published);
+        Map<IPatternDetails, Long> tasks =
+                tasks(new Decoded(definition("aggregate:first:options=1", "paper", "")), 3L);
+        tasks.put(new Decoded(definition("aggregate:second:options=1", "paper", "")), 3L);
+
+        network.run(tasks, 0, 1400);
+        assertEquals(2, tasks.size());
+        assertEquals(3L, tasks.remove(published));
+
+        network.run(tasks, 1400, 2100);
+        assertEquals(Map.of(published, 3L), tasks);
+    }
+
+    /** A pattern of the Pattern Linker cannot be doubled, so it would make one instead of 64. */
+    @Test
+    void doubledTasksKeepTheirMultipliersUnderAnotherId() {
+        AggregatePatternDetails published = child("aggregate:second:options=1", "paper", "");
+        network.publish(new Decoded(definition("linker:furnace:key:options=1", "paper", "")), published);
+        IPatternDetails before = new ScaledAggregatePatternDetails(child("aggregate:first:options=1", "paper", ""), 64);
+        Map<IPatternDetails, Long> tasks = tasks(new Decoded(before.getDefinition()), 1L);
+
+        network.run(tasks, 0, 700);
+
+        assertEquals(Map.of(new ScaledAggregatePatternDetails(published, 64), 1L), tasks);
     }
 
     private static Map<IPatternDetails, Long> tasks(IPatternDetails pattern, long crafts) {
@@ -123,9 +227,30 @@ class RestoredJobPatternsTest {
         return AEItemKey.of(encoded);
     }
 
+    /** AE2 stores what goes in and, for a crafting table, the id of the recipe. */
+    private static AEItemKey definition(String id, String ingredient, String recipeId) {
+        ItemStack encoded = definition(id).toStack();
+        var input = new ItemStack(BuiltInRegistries.ITEM.get(ResourceLocation.parse(ingredient)));
+        if (recipeId.isEmpty()) {
+            encoded.set(AEComponents.ENCODED_PROCESSING_PATTERN, new EncodedProcessingPattern(
+                    List.of(new GenericStack(AEItemKey.of(input), 1)), List.of()));
+        } else {
+            encoded.set(AEComponents.ENCODED_CRAFTING_PATTERN, new EncodedCraftingPattern(
+                    List.of(input), new ItemStack(Items.BRICKS), ResourceLocation.parse(recipeId), false, false));
+        }
+        return AEItemKey.of(encoded);
+    }
+
     /** The pattern as a provider publishes it. */
     private static AggregatePatternDetails child(String id) {
-        AEItemKey definition = definition(id);
+        return child(id, definition(id));
+    }
+
+    private static AggregatePatternDetails child(String id, String ingredient, String recipeId) {
+        return child(id, definition(id, ingredient, recipeId));
+    }
+
+    private static AggregatePatternDetails child(String id, AEItemKey definition) {
         return new AggregatePatternDetails(id, definition, new Decoded(definition), 1, List.of());
     }
 
@@ -156,6 +281,19 @@ class RestoredJobPatternsTest {
             for (IPatternDetails pattern : patterns) {
                 published.add(pattern);
                 provided.add(pattern);
+            }
+        }
+
+        private void publishOnly(IPatternDetails... patterns) {
+            published.clear();
+            provided.clear();
+            publish(patterns);
+        }
+
+        /** The CPU asks on every tick, the last one excluded. */
+        private void run(Map<IPatternDetails, Long> tasks, long from, long to) {
+            for (long tick = from; tick < to; tick++) {
+                restore(tasks, tick);
             }
         }
 

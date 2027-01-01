@@ -1,7 +1,8 @@
 name: Release
 
 # Pushing the tag v<mod_version> on mc/1.20.1 publishes one release with both files: Forge from the
-# tagged commit, NeoForge from main. Pull requests that change this file and manual runs are dry
+# tagged commit, NeoForge from main. A version with a suffix such as 0.2.12-beta.1 is published as a
+# beta, one without as a full release. Pull requests that change this file and manual runs are dry
 # runs: they build the same files and only keep them as an artifact.
 # Steps, secrets and variables: docs/release/build-and-publish.md
 on:
@@ -31,6 +32,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       version: ${{ steps.release.outputs.version }}
+      version_type: ${{ steps.release.outputs.version_type }}
       title: ${{ steps.release.outputs.title }}
       forge_jar: ${{ steps.release.outputs.forge_jar }}
       neoforge_jar: ${{ steps.release.outputs.neoforge_jar }}
@@ -74,8 +76,13 @@ jobs:
             fi
             echo "::warning title=Versions differ::$message. A tag would stop here"
           fi
+          version_type=release
+          if [[ $version == *-* ]]; then
+            version_type=beta
+          fi
           {
             echo "version=$version"
+            echo "version_type=$version_type"
             echo "title=AE All Pattern $version — 1.20.1 Forge + 1.21.1 NeoForge（提前备份）"
             echo "forge_jar=aeallpattern-1.20.1-forge-$version.jar"
             echo "neoforge_jar=aeallpattern-1.21.1-neoforge-$neoforge_version.jar"
@@ -181,6 +188,7 @@ jobs:
         working-directory: release
         env:
           TITLE: ${{ needs.prepare.outputs.title }}
+          VERSION_TYPE: ${{ needs.prepare.outputs.version_type }}
           FORGE_JAR: ${{ needs.prepare.outputs.forge_jar }}
           NEOFORGE_JAR: ${{ needs.prepare.outputs.neoforge_jar }}
         run: |
@@ -190,6 +198,7 @@ jobs:
               printf '**Dry run: nothing is published.**\n\n'
             fi
             printf '# %s\n\n' "$TITLE"
+            printf 'Version type: %s\n\n' "$VERSION_TYPE"
             sed 's/^/    /' SHA256SUMS
             printf '\n'
             cat RELEASE_NOTES.md
@@ -213,17 +222,22 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: release-${{ needs.prepare.outputs.version }}
-      - name: Create the pre-release
+      - name: Create the release
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           TITLE: ${{ needs.prepare.outputs.title }}
+          VERSION_TYPE: ${{ needs.prepare.outputs.version_type }}
           FORGE_JAR: ${{ needs.prepare.outputs.forge_jar }}
           NEOFORGE_JAR: ${{ needs.prepare.outputs.neoforge_jar }}
         run: |
           sha256sum --check SHA256SUMS
+          flags=(--prerelease --latest=false)
+          if [[ $VERSION_TYPE == release ]]; then
+            flags=(--latest)
+          fi
           gh release create "$GITHUB_REF_NAME" "$FORGE_JAR" "$NEOFORGE_JAR" SHA256SUMS --verify-tag \
-            --prerelease --latest=false --title "$TITLE" --notes-file RELEASE_NOTES.md
+            "${flags[@]}" --title "$TITLE" --notes-file RELEASE_NOTES.md
 
   # One job per platform and file, so that "Re-run failed jobs" never uploads the others again.
   platforms:
@@ -297,7 +311,7 @@ jobs:
           files: ${{ matrix.jar }}
           name: AE All Pattern ${{ needs.prepare.outputs.version }} - ${{ matrix.name }}
           version: ${{ needs.prepare.outputs.version }}
-          version-type: beta
+          version-type: ${{ needs.prepare.outputs.version_type }}
           changelog-file: RELEASE_NOTES.md
           loaders: ${{ matrix.loader }}
           game-versions: ${{ matrix.minecraft }}

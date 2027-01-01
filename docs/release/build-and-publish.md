@@ -40,8 +40,15 @@
 
 1. 检查 tag 与两个分支的 `mod_version` 一致、提交位于 `mc/1.20.1`，并且有发布说明；同时确定要构建的 `main` 提交。
 2. 两个版本各运行一次 `./gradlew clean check build`，再为两个 JAR 生成 `SHA256SUMS`。
-3. 创建 GitHub Release 并附上这三个文件：标为 Pre-release，不标为 Latest。同名 Release 已存在时中止，不替换文件。
+3. 创建 GitHub Release 并附上这三个文件。同名 Release 已存在时中止，不替换文件。
 4. 把两个 JAR 分别上传到 CurseForge 和 Modrinth，共四个任务。未设置 token 的平台会跳过，运行页面有提示。
+
+发布类型由版本号决定：
+
+| 版本号 | GitHub | CurseForge 与 Modrinth |
+| --- | --- | --- |
+| 带后缀，例如 `0.2.12-beta.1` | Pre-release，不标为 Latest | beta |
+| 不带后缀，例如 `0.2.12` | 正式版，标为 Latest | release |
 
 检查不通过、任一构建失败或缺少文件时，工作流会中止，三个平台上都不发布任何内容。
 
@@ -53,7 +60,7 @@ tag 有误或必须修改 `mc/1.20.1` 时，先用 `git push --delete upstream v
 
 ### 试运行
 
-修改 `release.yml` 的 Pull Request 会触发试运行：构建相同的三个文件，但不发布。`main` 的版本不同时，试运行只给出警告，正式 tag 则会中止。运行页面显示标题、校验和与发布说明，文件保存在 artifact `release-<version>` 中。手动试运行（Actions → Release → Run workflow）需要默认分支 `main` 上也有这个文件。
+修改 `release.yml` 的 Pull Request 会触发试运行：构建相同的三个文件，但不发布。`main` 的版本不同时，试运行只给出警告，正式 tag 则会中止。运行页面显示标题、发布类型、校验和与发布说明，文件保存在 artifact `release-<version>` 中。手动试运行（Actions → Release → Run workflow）需要默认分支 `main` 上也有这个文件。
 
 ### Secrets 与变量
 

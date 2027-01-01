@@ -375,7 +375,9 @@ jobs:
         include:
           - name: aggregate pattern remains craftable
             profile: minimal
-            jobs: CRAFTING MACHINE LINKER
+            jobs: >-
+              CRAFTING MACHINE LINKER
+              RENUMBERED_CRAFTING RENUMBERED_STONECUTTING RENUMBERED_SMITHING RENUMBERED_LINKER
             properties: >-
               -Pruntime_jei=false -Pruntime_emi=false -Pruntime_mekanism=false
               -Pruntime_mystical_agriculture=false -Pruntime_create=false
@@ -385,7 +387,9 @@ jobs:
               -Pexpected_test_mods=aeallpattern,ae2
           - name: doubled and quantum computer jobs go on
             profile: addons
-            jobs: CRAFTING MACHINE LINKER DOUBLED QUANTUM_COMPUTER
+            jobs: >-
+              CRAFTING MACHINE LINKER DOUBLED QUANTUM_COMPUTER
+              RENUMBERED_CRAFTING RENUMBERED_STONECUTTING RENUMBERED_SMITHING RENUMBERED_LINKER
             properties: >-
               -Pruntime_jei=false -Pruntime_emi=false -Pruntime_mekanism=false
               -Pruntime_mystical_agriculture=false -Pruntime_create=false

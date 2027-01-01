@@ -16,6 +16,7 @@ import io.github.langqi99.aeallpattern.aggregate.rules.IngredientChoices;
 import io.github.langqi99.aeallpattern.binding.BindingRecord;
 import io.github.langqi99.aeallpattern.recipe.RecipeCatalog;
 import io.github.langqi99.aeallpattern.recipe.RecipeFingerprint;
+import io.github.langqi99.aeallpattern.recipe.RecipeIndexService;
 import io.github.langqi99.aeallpattern.recipe.RecipeSnapshot;
 import io.github.langqi99.aeallpattern.registry.ModDataComponents;
 import java.lang.reflect.Constructor;
@@ -37,6 +38,7 @@ import net.minecraft.world.item.crafting.RecipeHolder;
 import net.minecraft.world.item.crafting.RecipeType;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.neoforged.neoforge.capabilities.Capabilities;
+import org.jetbrains.annotations.Nullable;
 
 /** Optional, dependency-free bridge to PackagedAuto's atomic crafting-machine protocol. */
 final class PackagedCraftingAdapter implements MachineAdapter {
@@ -138,21 +140,8 @@ final class PackagedCraftingAdapter implements MachineAdapter {
             return false;
         }
         try {
-            RecipeHolder<?> holder = level.getRecipeManager().byKey(snapshot.recipeId()).orElse(null);
-            if (holder == null
-                    || (spec.tier > 0 && !supportsTier(spec.tier, invokeInt(holder.value(), "getTier")))) {
-                return false;
-            }
-            RecipeLayout layout = layout(spec, holder.value());
-            if (inputs.size() != layout.inputAlternatives.size()) {
-                return false;
-            }
-            Object info = createRecipeInfo(spec, holder.id(), layout, inputs);
-            ItemStack actualOutput = firstOutput(info);
-            ItemStack expectedOutput = snapshot.output();
-            if (!invokeBoolean(info, "isValid")
-                    || !ItemStack.isSameItemSameComponents(actualOutput, expectedOutput)
-                    || actualOutput.getCount() != expectedOutput.getCount()) {
+            Object info = queuedRecipeInfo(level, target, spec, snapshot, inputs);
+            if (info == null) {
                 return false;
             }
             Method accept = java.util.Arrays.stream(target.getClass().getMethods())
@@ -167,6 +156,45 @@ final class PackagedCraftingAdapter implements MachineAdapter {
         } catch (ReflectiveOperationException | RuntimeException error) {
             AeAllPattern.LOGGER.debug("Packaged machine rejected recipe {}", snapshot.recipeId(), error);
             return false;
+        }
+    }
+
+    /** The queue of the Pattern Linker is saved with recipe ids, and these can change when the server restarts. */
+    private @Nullable Object queuedRecipeInfo(
+            ServerLevel level, BlockEntity target, Spec spec, RecipeSnapshot queued, List<ItemStack> inputs) {
+        Object info = recipeInfo(level, spec, queued.recipeId(), inputs, queued.output());
+        if (info != null) {
+            return info;
+        }
+        for (RecipeSnapshot recipe : RecipeIndexService.catalog(level, target, this).recipes()) {
+            if (ItemStack.matches(recipe.output(), queued.output())) {
+                info = recipeInfo(level, spec, recipe.recipeId(), inputs, queued.output());
+                if (info != null) {
+                    return info;
+                }
+            }
+        }
+        return null;
+    }
+
+    /** Null unless this recipe makes the output from the inputs. */
+    private static @Nullable Object recipeInfo(
+            ServerLevel level, Spec spec, ResourceLocation recipeId, List<ItemStack> inputs, ItemStack output) {
+        try {
+            RecipeHolder<?> holder = level.getRecipeManager().byKey(recipeId).orElse(null);
+            if (holder == null
+                    || (spec.tier > 0 && !supportsTier(spec.tier, invokeInt(holder.value(), "getTier")))) {
+                return null;
+            }
+            RecipeLayout layout = layout(spec, holder.value());
+            if (inputs.size() != layout.inputAlternatives.size()) {
+                return null;
+            }
+            Object info = createRecipeInfo(spec, recipeId, layout, inputs);
+            return invokeBoolean(info, "isValid") && ItemStack.matches(firstOutput(info), output) ? info : null;
+        } catch (ReflectiveOperationException | RuntimeException error) {
+            AeAllPattern.LOGGER.debug("Unable to rebuild queued package recipe {}", recipeId, error);
+            return null;
         }
     }
 

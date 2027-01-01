@@ -57,6 +57,8 @@ public final class AggregatePatternExpander {
     static final int MAX_SPLIT_ITEM_INPUTS = 4096;
     static final TagKey<Item> PROCESSING_CATALYSTS = TagKey.create(
             Registries.ITEM, ResourceLocation.fromNamespaceAndPath("aeallpattern", "processing_catalysts"));
+    /** Starts the settings in the id of a published pattern. */
+    private static final String OPTIONS = ":options=";
 
     /**
      * Expanding one child costs an encode+decode round trip through encoded pattern NBT, so a
@@ -826,7 +828,7 @@ public final class AggregatePatternExpander {
             AggregatePatternOptions options,
             List<AggregateInputSlot> configuredInputs,
             HolderLookup.Provider registries) {
-        String value = prefix + ":options=" + options.flags();
+        String value = prefix + OPTIONS + options.flags();
         if (!configuredInputs.isEmpty()) {
             // Makes refreshed providers observe datapack/tag membership changes without regenerating the item.
             // Crafting jobs are saved with this id, so it must be the same after a restart.
@@ -841,6 +843,11 @@ public final class AggregatePatternExpander {
         }
         String suffix = Integer.toUnsignedString(value.hashCode(), 16);
         return value.substring(0, 159 - suffix.length()) + ":" + suffix;
+    }
+
+    /** The settings in an id made by {@link #virtualPatternId}. An id that had to be cut only equals itself. */
+    static String settingsOf(String virtualPatternId) {
+        return virtualPatternId.substring(Math.max(0, virtualPatternId.lastIndexOf(OPTIONS)));
     }
 
     private static ItemStack encode(

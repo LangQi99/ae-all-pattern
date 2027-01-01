@@ -22,6 +22,8 @@ import io.github.langqi99.aeallpattern.aggregate.AggregateInputSlot;
 import io.github.langqi99.aeallpattern.aggregate.AggregatePatternExpander;
 import io.github.langqi99.aeallpattern.aggregate.AggregatePatternKind;
 import io.github.langqi99.aeallpattern.aggregate.AggregatePatternLibrary;
+import io.github.langqi99.aeallpattern.aggregate.AggregatePatternRef;
+import io.github.langqi99.aeallpattern.aggregate.AggregateProviderRefreshService;
 import io.github.langqi99.aeallpattern.aggregate.AggregateRecipe;
 import io.github.langqi99.aeallpattern.binding.BindingRecord;
 import io.github.langqi99.aeallpattern.binding.BindingSavedData;
@@ -29,20 +31,25 @@ import io.github.langqi99.aeallpattern.binding.BlockEntityFingerprint;
 import io.github.langqi99.aeallpattern.linker.LinkerOperationOptions;
 import io.github.langqi99.aeallpattern.linker.PatternLinkerBlockEntity;
 import io.github.langqi99.aeallpattern.machine.MachineAdapterRegistry;
+import io.github.langqi99.aeallpattern.recipe.RecipeIndexService;
 import io.github.langqi99.aeallpattern.registry.ModBlocks;
 import io.github.langqi99.aeallpattern.registry.ModDataComponents;
 import io.github.langqi99.aeallpattern.registry.ModItems;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.stream.Stream;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.GlobalPos;
+import net.minecraft.core.NonNullList;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.gametest.framework.AfterBatch;
 import net.minecraft.gametest.framework.BeforeBatch;
@@ -56,6 +63,14 @@ import net.minecraft.world.ContainerHelper;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.item.crafting.CookingBookCategory;
+import net.minecraft.world.item.crafting.CraftingBookCategory;
+import net.minecraft.world.item.crafting.Ingredient;
+import net.minecraft.world.item.crafting.RecipeHolder;
+import net.minecraft.world.item.crafting.ShapelessRecipe;
+import net.minecraft.world.item.crafting.SmeltingRecipe;
+import net.minecraft.world.item.crafting.SmithingTransformRecipe;
+import net.minecraft.world.item.crafting.StonecutterRecipe;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
@@ -75,6 +90,8 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 @PrefixGameTestTemplate(false)
 public final class RestartJobGameTests {
     private static final String BATCH = "restart_jobs";
+    private static final String PHASE = System.getProperty("aeallpattern.persistencePhase", "");
+    private static final String NUMBERED = "restart_job/";
 
     /**
      * One order on its own network: the provider at {@code pos}, an energy cell south of it and the CPU
@@ -83,7 +100,7 @@ public final class RestartJobGameTests {
      * @param crafts the expected plan: amount of the product one craft makes, to the number of crafts
      */
     private record Order(BlockPos pos, Block provider, Block cpu,
-            GenericStack ingredients, GenericStack products, Map<Long, Long> crafts) {
+            List<GenericStack> ingredients, GenericStack products, Map<Long, Long> crafts) {
     }
 
     private interface Machine {
@@ -100,18 +117,55 @@ public final class RestartJobGameTests {
     @BeforeBatch(batch = BATCH)
     public static void expandAcrossTicks(ServerLevel level) {
         AggregatePatternExpander.setSynchronous(false);
+        if (!PHASE.isEmpty()) {
+            setRecipes(level, Stream.concat(level.getRecipeManager().getRecipes().stream(), numberedRecipes()));
+        }
     }
 
     @AfterBatch(batch = BATCH)
     public static void restoreExpansionMode(ServerLevel level) {
         AggregatePatternExpander.setSynchronous(true);
+        if (!PHASE.isEmpty()) {
+            setRecipes(level, level.getRecipeManager().getRecipes().stream()
+                    .filter(recipe -> !recipe.id().getPath().startsWith(NUMBERED)));
+        }
+    }
+
+    /** No chunk of these tests is loaded yet, so the CPUs read their jobs with the recipes set here. */
+    private static void setRecipes(ServerLevel level, Stream<RecipeHolder<?>> recipes) {
+        level.getRecipeManager().replaceRecipes(recipes.toList());
+        RecipeIndexService.invalidate();
+    }
+
+    /**
+     * Every product here can be made from paper and from feathers. KubeJS numbers such recipes anew on
+     * every load; the restart swaps their ids, so the one of the paper belongs to the feathers then.
+     */
+    private static Stream<RecipeHolder<?>> numberedRecipes() {
+        return Stream.of(Items.PAPER, Items.FEATHER).flatMap(item -> {
+            var ingredient = Ingredient.of(item);
+            return Stream.of(
+                    new RecipeHolder<>(numberedId("emerald", item), new ShapelessRecipe("", CraftingBookCategory.MISC,
+                            new ItemStack(Items.EMERALD, 2), NonNullList.withSize(1, ingredient))),
+                    new RecipeHolder<>(numberedId("amethyst_shard", item), new StonecutterRecipe("",
+                            ingredient, new ItemStack(Items.AMETHYST_SHARD, 2))),
+                    new RecipeHolder<>(numberedId("echo_shard", item), new SmithingTransformRecipe(Ingredient.of(Items.FLINT),
+                            ingredient, Ingredient.of(Items.STICK), new ItemStack(Items.ECHO_SHARD))),
+                    new RecipeHolder<>(numberedId("diamond", item), new SmeltingRecipe("", CookingBookCategory.MISC,
+                            ingredient, new ItemStack(Items.DIAMOND), 0, 200)));
+        });
+    }
+
+    private static ResourceLocation numberedId(String product, Item ingredient) {
+        boolean first = ingredient == (PHASE.equals("seed") ? Items.PAPER : Items.FEATHER);
+        return id("aeallpattern:" + NUMBERED + product + (first ? "" : "_2"));
     }
 
     @GameTest(batch = BATCH, template = "empty", timeoutTicks = 600)
     public static void craftingChildJobFinishesAfterRestart(GameTestHelper helper) {
         var order = new Order(new BlockPos(1160, 80, 1032),
                 AEBlocks.PATTERN_PROVIDER.block(), AEBlocks.CRAFTING_STORAGE_1K.block(),
-                stack(Items.OAK_LOG, 3), stack(Items.OAK_PLANKS, 12), Map.of(4L, 3L));
+                List.of(stack(Items.OAK_LOG, 3)), stack(Items.OAK_PLANKS, 12), Map.of(4L, 3L));
         run(helper, "CRAFTING", order, new Machine() {
             @Override
             public void install(ServerLevel level, BlockPos provider) {
@@ -146,7 +200,7 @@ public final class RestartJobGameTests {
     /** Only the second accepted ingredient is in stock, so AE2's own reading of the pattern cannot run. */
     private static void machineChildJob(GameTestHelper helper, String name, BlockPos pos, Block cpu) {
         var order = new Order(pos, AEBlocks.PATTERN_PROVIDER.block(), cpu,
-                stack(Items.ANDESITE, 6), stack(Items.BRICKS, 9), Map.of(3L, 3L));
+                List.of(stack(Items.ANDESITE, 6)), stack(Items.BRICKS, 9), Map.of(3L, 3L));
         run(helper, name, order, new Machine() {
             @Override
             public void install(ServerLevel level, BlockPos provider) {
@@ -166,10 +220,18 @@ public final class RestartJobGameTests {
 
     @GameTest(batch = BATCH, template = "empty", timeoutTicks = 1200)
     public static void linkerJobFinishesAfterRestart(GameTestHelper helper) {
-        var order = new Order(new BlockPos(1352, 80, 1032),
-                ModBlocks.PATTERN_LINKER.get(), AEBlocks.CRAFTING_STORAGE_1K.block(),
-                stack(Items.RAW_IRON, 2), stack(Items.IRON_INGOT, 2), Map.of(1L, 2L));
-        run(helper, "LINKER", order, new Machine() {
+        linkerJob(helper, "LINKER", new BlockPos(1352, 80, 1032), Items.RAW_IRON, Items.IRON_INGOT);
+    }
+
+    @GameTest(batch = BATCH, template = "empty", timeoutTicks = 2400)
+    public static void renumberedLinkerJobFinishesAfterRestart(GameTestHelper helper) {
+        linkerJob(helper, "RENUMBERED_LINKER", new BlockPos(1672, 80, 1032), Items.PAPER, Items.DIAMOND);
+    }
+
+    private static void linkerJob(GameTestHelper helper, String name, BlockPos pos, Item ingredient, Item product) {
+        var order = new Order(pos, ModBlocks.PATTERN_LINKER.get(), AEBlocks.CRAFTING_STORAGE_1K.block(),
+                List.of(stack(ingredient, 2)), stack(product, 2), Map.of(1L, 2L));
+        run(helper, name, order, new Machine() {
             @Override
             public void install(ServerLevel level, BlockPos provider) {
                 place(level, provider.above(), Blocks.FURNACE);
@@ -197,6 +259,70 @@ public final class RestartJobGameTests {
         });
     }
 
+    /** The recipes are scanned again while the job runs, so its pattern has to be found twice. */
+    @GameTest(batch = BATCH, template = "empty", timeoutTicks = 2400)
+    public static void renumberedCraftingJobFinishesAfterRestart(GameTestHelper helper) {
+        renumberedJob(helper, "RENUMBERED_CRAFTING", new BlockPos(1480, 80, 1032),
+                AggregatePatternKind.CRAFTING, Stream.of(Items.PAPER), Items.EMERALD, 2, 2);
+    }
+
+    @GameTest(batch = BATCH, template = "empty", timeoutTicks = 2400)
+    public static void renumberedStonecuttingJobFinishesAfterRestart(GameTestHelper helper) {
+        renumberedJob(helper, "RENUMBERED_STONECUTTING", new BlockPos(1544, 80, 1032),
+                AggregatePatternKind.STONECUTTING, Stream.of(Items.PAPER), Items.AMETHYST_SHARD, 2, 0);
+    }
+
+    @GameTest(batch = BATCH, template = "empty", timeoutTicks = 2400)
+    public static void renumberedSmithingJobFinishesAfterRestart(GameTestHelper helper) {
+        renumberedJob(helper, "RENUMBERED_SMITHING", new BlockPos(1608, 80, 1032),
+                AggregatePatternKind.SMITHING, Stream.of(Items.FLINT, Items.PAPER, Items.STICK), Items.ECHO_SHARD, 1, 0);
+    }
+
+    /**
+     * Five crafts from paper in a Molecular Assembler.
+     *
+     * @param scanAfter products in stock when a player joins and the recipes are scanned again
+     */
+    private static void renumberedJob(GameTestHelper helper, String name, BlockPos pos, AggregatePatternKind kind,
+            Stream<Item> ingredients, Item product, long perCraft, long scanAfter) {
+        var items = ingredients.toList();
+        var order = new Order(pos, AEBlocks.PATTERN_PROVIDER.block(), AEBlocks.CRAFTING_STORAGE_1K.block(),
+                items.stream().map(item -> stack(item, 5)).toList(), stack(product, 5 * perCraft),
+                Map.of(perCraft, 5L));
+        run(helper, name, order, new Machine() {
+            private boolean scanned;
+
+            @Override
+            public void install(ServerLevel level, BlockPos provider) {
+                insertAggregate(level, provider, scan(level));
+            }
+
+            @Override
+            public void work(ServerLevel level, BlockPos provider, IGrid grid) {
+                place(level, provider.above(), AEBlocks.MOLECULAR_ASSEMBLER.block());
+                var stock = grid.getStorageService().getInventory().getAvailableStacks();
+                if (!scanned && stock.get(AEItemKey.of(product)) >= scanAfter) {
+                    scan(level);
+                    AggregatePatternExpander.clearCaches();
+                    AggregateProviderRefreshService.requestRefresh(level.getServer());
+                    scanned = true;
+                }
+            }
+
+            /** Stores the recipes with the ids they have now, as the client of a player sends them. */
+            private AggregatePatternRef scan(ServerLevel level) {
+                var recipes = new ArrayList<AggregateRecipe>();
+                for (Item main : List.of(Items.PAPER, Items.FEATHER)) {
+                    var recipeId = numberedId(BuiltInRegistries.ITEM.getKey(product).getPath(), main);
+                    recipes.add(new AggregateRecipe("restart-job-" + recipeId.getPath(), recipeId, kind,
+                            items.stream().map(item -> stack(item == Items.PAPER ? main : item, 1)).toList(),
+                            List.of(stack(product, perCraft)), 1));
+                }
+                return store(level, "restart-job-numbered-" + kind.name().toLowerCase(Locale.ROOT), recipes);
+            }
+        });
+    }
+
     /** ExtendedAE Plus doubles the crafts: one of 64 and one of 36, both of the same pattern. */
     @GameTest(batch = BATCH, template = "empty", timeoutTicks = 600)
     public static void doubledJobFinishesAfterRestart(GameTestHelper helper) {
@@ -209,7 +335,7 @@ public final class RestartJobGameTests {
         }
         var order = new Order(new BlockPos(1416, 80, 1032),
                 AEBlocks.PATTERN_PROVIDER.block(), AEBlocks.CRAFTING_STORAGE_1K.block(),
-                stack(Items.COBBLESTONE, 100), stack(Items.STONE, 100), Map.of(64L, 1L, 36L, 1L));
+                List.of(stack(Items.COBBLESTONE, 100)), stack(Items.STONE, 100), Map.of(64L, 1L, 36L, 1L));
         run(helper, "DOUBLED", order, new Machine() {
             @Override
             public void install(ServerLevel level, BlockPos provider) {
@@ -233,20 +359,19 @@ public final class RestartJobGameTests {
     }
 
     private static void run(GameTestHelper helper, String name, Order order, Machine machine) {
-        String phase = System.getProperty("aeallpattern.persistencePhase", "");
-        if (phase.isEmpty()) {
+        if (PHASE.isEmpty()) {
             helper.succeed();
             return;
         }
         ProviderCompatibilityGameTests.prepareRestartChunk(helper, order.pos());
         var sequence = helper.startSequence()
                 .thenWaitUntil(() -> ProviderCompatibilityGameTests.assertRestartChunkTicking(helper, order.pos()));
-        if (phase.equals("seed")) {
+        if (PHASE.equals("seed")) {
             startJob(helper, order, machine, sequence);
         } else {
             finishJob(helper, order, machine, sequence);
         }
-        sequence.thenExecute(() -> AeAllPattern.LOGGER.info("RESTART_JOB_{}_{}_PASSED", name, phase)).thenSucceed();
+        sequence.thenExecute(() -> AeAllPattern.LOGGER.info("RESTART_JOB_{}_{}_PASSED", name, PHASE)).thenSucceed();
     }
 
     private static void startJob(GameTestHelper helper, Order order, Machine machine, GameTestSequence sequence) {
@@ -270,7 +395,7 @@ public final class RestartJobGameTests {
                         "the pattern was not published"))
                 .thenExecute(() -> {
                     var grid = network(helper, order);
-                    stock.add(order.ingredients());
+                    order.ingredients().forEach(stock::add);
                     grid.getStorageService().addGlobalStorageProvider(mounts -> mounts.mount(stock));
                     plan.set(grid.getCraftingService().beginCraftingCalculation(level, requester(helper, order),
                             order.products().what(), order.products().amount(),
@@ -352,12 +477,19 @@ public final class RestartJobGameTests {
     }
 
     private static void insertAggregate(ServerLevel level, BlockPos pos, AggregateRecipe recipe) {
-        var server = level.getServer();
         // The library keeps one catalog per machine, so each recipe gets a machine of its own.
-        var ref = AggregatePatternLibrary.get(server).put(server, id("aeallpattern:" + recipe.patternId()),
-                "block.aeallpattern.restart_job_machine", List.of(recipe));
+        insertAggregate(level, pos, store(level, recipe.patternId(), List.of(recipe)));
+    }
+
+    private static AggregatePatternRef store(ServerLevel level, String machine, List<AggregateRecipe> recipes) {
+        var server = level.getServer();
+        return AggregatePatternLibrary.get(server).put(server, id("aeallpattern:" + machine),
+                "block.aeallpattern.restart_job_machine", recipes);
+    }
+
+    private static void insertAggregate(ServerLevel level, BlockPos pos, AggregatePatternRef catalog) {
         var aggregate = new ItemStack(ModItems.AGGREGATE_PATTERN.get());
-        aggregate.set(ModDataComponents.AGGREGATE_PATTERN.get(), ref);
+        aggregate.set(ModDataComponents.AGGREGATE_PATTERN.get(), catalog);
         var provider = (PatternProviderBlockEntity) level.getBlockEntity(pos);
         provider.getLogic().getPatternInv().setItemDirect(0, aggregate);
         provider.setChanged();

@@ -57,6 +57,11 @@ public final class AggregatePatternExpander {
     static final int MAX_SPLIT_ITEM_INPUTS = 4096;
     static final TagKey<Item> PROCESSING_CATALYSTS = TagKey.create(
             Registries.ITEM, ResourceLocation.fromNamespaceAndPath("aeallpattern", "processing_catalysts"));
+    /** Starts the id of a pattern that a Pattern Linker publishes; the id of the bound machine follows. */
+    public static final String LINKER = "linker:";
+    /** Start the hash of the selection or of the rules in the ids of all children of an aggregate pattern. */
+    private static final String SELECTION = ":sel=";
+    private static final String RULES = ":rules=";
     /** Starts the settings in the id of a published pattern. */
     private static final String OPTIONS = ":options=";
 
@@ -239,10 +244,10 @@ public final class AggregatePatternExpander {
             return "";
         }
         if (rules.hasRulesOrOptions()) {
-            return ":rules=" + Integer.toUnsignedString(compiled.stableHash(), 16);
+            return RULES + Integer.toUnsignedString(compiled.stableHash(), 16);
         }
         AggregatePatternSelection legacy = rules.legacySelection(currentIds);
-        return legacy.isAllEnabled() ? "" : ":sel=" + Integer.toUnsignedString(legacy.hashCode(), 16);
+        return legacy.isAllEnabled() ? "" : SELECTION + Integer.toUnsignedString(legacy.hashCode(), 16);
     }
 
     private static Map<CacheKey, Expansion> expansionCache(MinecraftServer server) {
@@ -850,6 +855,20 @@ public final class AggregatePatternExpander {
         return virtualPatternId.substring(Math.max(0, virtualPatternId.lastIndexOf(OPTIONS)));
     }
 
+    /**
+     * An id made by {@link #virtualPatternId} without the hash that can change while the recipe stays the same: for
+     * the Pattern Linker the one that covers the recipe id, otherwise the one of the selection or the rules.
+     */
+    static String withoutHash(String virtualPatternId) {
+        int options = virtualPatternId.lastIndexOf(OPTIONS);
+        int hash = virtualPatternId.startsWith(LINKER)
+                ? virtualPatternId.lastIndexOf(':', options - 1)
+                : Math.max(virtualPatternId.indexOf(SELECTION), virtualPatternId.indexOf(RULES));
+        return hash < 0 || options < hash
+                ? virtualPatternId
+                : virtualPatternId.substring(0, hash) + virtualPatternId.substring(options);
+    }
+
     private static ItemStack encode(
             AggregateRecipe recipe,
             net.minecraft.server.level.ServerLevel level,
@@ -917,7 +936,9 @@ public final class AggregatePatternExpander {
         }
         AEItemKey input = acceptedItem(aggregate, recipe.getIngredients().getFirst()::test, level);
         AEItemKey output = itemKey(aggregate.outputs().getFirst());
-        if (input == null || output == null) {
+        // One item can be cut into many things, and after ids have shifted this one can name another of them.
+        if (input == null || output == null
+                || !recipe.getResultItem(level.registryAccess()).is(output.getItem())) {
             return ItemStack.EMPTY;
         }
         return PatternDetailsHelper.encodeStonecuttingPattern(

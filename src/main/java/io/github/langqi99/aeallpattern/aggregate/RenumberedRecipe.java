@@ -58,21 +58,44 @@ public final class RenumberedRecipe {
         return definition.equals(present) ? null : PatternDetailsHelper.decodePattern(present, level);
     }
 
-    /** Whether two patterns of this mod make the same from the same, and with the same settings. */
-    public static boolean isSameCraft(AEItemKey first, AEItemKey second) {
-        String settings = settings(first);
-        return settings != null && settings.equals(settings(second))
-                && ItemStack.isSameItemSameComponents(withoutIds(first), withoutIds(second));
+    /** Whether both are one pattern of this mod, also when its recipe has got another id in the meantime. */
+    public static boolean isSamePattern(IPatternDetails first, IPatternDetails second) {
+        String id = id(first);
+        return id != null && id.equals(id(second)) && haveSameContent(first, second);
     }
 
-    private static @Nullable String settings(AEItemKey definition) {
-        String id = definition.get(ModDataComponents.VIRTUAL_PATTERN_ID.get());
-        return id == null ? null : AggregatePatternExpander.settingsOf(id);
+    /**
+     * Whether two patterns of this mod are one craft under two recipe ids: they make the same from the same, with the
+     * same settings and, for the Pattern Linker, in the same machine.
+     */
+    public static boolean isSameCraft(IPatternDetails first, IPatternDetails second) {
+        String id = idWithoutRecipe(first);
+        return id != null && id.equals(idWithoutRecipe(second)) && haveSameContent(first, second)
+                // Stonecutting and smithing patterns do not store how much they make.
+                && first.getOutputs().equals(second.getOutputs());
     }
 
-    private static ItemStack withoutIds(AEItemKey definition) {
-        ItemStack encoded = withRecipe(definition, ANY);
+    private static @Nullable String id(IPatternDetails pattern) {
+        return pattern.getDefinition().get(ModDataComponents.VIRTUAL_PATTERN_ID.get());
+    }
+
+    /** Null for the machine recipes of an aggregate pattern: they name no recipe, so their own pattern stays. */
+    private static @Nullable String idWithoutRecipe(IPatternDetails pattern) {
+        String id = id(pattern);
+        return id != null && (id.startsWith(AggregatePatternExpander.LINKER)
+                        || pattern.getDefinition().get(AEComponents.ENCODED_PROCESSING_PATTERN) == null)
+                ? AggregatePatternExpander.withoutRecipe(id)
+                : null;
+    }
+
+    private static boolean haveSameContent(IPatternDetails first, IPatternDetails second) {
+        return ItemStack.isSameItemSameComponents(content(first), content(second));
+    }
+
+    private static ItemStack content(IPatternDetails pattern) {
+        ItemStack encoded = withRecipe(pattern.getDefinition(), ANY);
         encoded.remove(ModDataComponents.VIRTUAL_PATTERN_ID.get());
+        ModDataComponents.clearVirtualPatternMultiplier(encoded);
         return encoded;
     }
 

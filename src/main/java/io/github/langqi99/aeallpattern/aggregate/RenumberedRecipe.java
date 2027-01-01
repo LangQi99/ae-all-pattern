@@ -36,7 +36,8 @@ import org.jetbrains.annotations.Nullable;
 public final class RenumberedRecipe {
     /** Where AE2 stores the id of the recipe. */
     private static final String RECIPE = "recipe";
-    private static final Set<String> IDS = Set.of(RECIPE, AeAllPattern.MOD_ID);
+    /** What says nothing about the craft. Only UELM's build of AE2 stores an author. */
+    private static final Set<String> NO_CONTENT = Set.of(RECIPE, "author", AeAllPattern.MOD_ID);
 
     private RenumberedRecipe() {
     }
@@ -66,22 +67,44 @@ public final class RenumberedRecipe {
         return definition.equals(present) ? null : PatternDetailsHelper.decodePattern(present, level);
     }
 
-    /** Whether two patterns of this mod make the same from the same, and with the same settings. */
-    public static boolean isSameCraft(AEItemKey first, AEItemKey second) {
-        String settings = settings(first);
-        return settings != null && settings.equals(settings(second))
-                && first.getItem() == second.getItem()
-                && withoutIds(first).equals(withoutIds(second));
+    /** Whether both are one pattern of this mod, also when its recipe has got another id in the meantime. */
+    public static boolean isSamePattern(IPatternDetails first, IPatternDetails second) {
+        String id = id(first);
+        return id != null && id.equals(id(second)) && haveSameContent(first, second);
     }
 
-    private static @Nullable String settings(AEItemKey definition) {
-        String id = ModDataComponents.getVirtualPatternId(definition.getReadOnlyStack());
-        return id == null ? null : AggregatePatternExpander.settingsOf(id);
+    /**
+     * Whether two patterns of this mod are one craft under two recipe ids: they make the same from the same, with the
+     * same settings and, for the Pattern Linker, in the same machine.
+     */
+    public static boolean isSameCraft(IPatternDetails first, IPatternDetails second) {
+        String id = idWithoutRecipe(first);
+        return id != null && id.equals(idWithoutRecipe(second)) && haveSameContent(first, second)
+                // Stonecutting and smithing patterns do not store how much they make.
+                && Arrays.equals(first.getOutputs(), second.getOutputs());
     }
 
-    private static Map<String, Tag> withoutIds(AEItemKey definition) {
-        CompoundTag tag = Objects.requireNonNull(definition.getTag());
-        return tag.getAllKeys().stream().filter(key -> !IDS.contains(key))
+    private static @Nullable String id(IPatternDetails pattern) {
+        return ModDataComponents.getVirtualPatternId(pattern.getDefinition().getReadOnlyStack());
+    }
+
+    /** Null for the machine recipes of an aggregate pattern: they name no recipe, so their own pattern stays. */
+    private static @Nullable String idWithoutRecipe(IPatternDetails pattern) {
+        String id = id(pattern);
+        return id != null && (id.startsWith(AggregatePatternExpander.LINKER)
+                        || Objects.requireNonNull(pattern.getDefinition().getTag()).contains(RECIPE))
+                ? AggregatePatternExpander.withoutRecipe(id)
+                : null;
+    }
+
+    private static boolean haveSameContent(IPatternDetails first, IPatternDetails second) {
+        return first.getDefinition().getItem() == second.getDefinition().getItem()
+                && content(first).equals(content(second));
+    }
+
+    private static Map<String, Tag> content(IPatternDetails pattern) {
+        CompoundTag tag = Objects.requireNonNull(pattern.getDefinition().getTag());
+        return tag.getAllKeys().stream().filter(key -> !NO_CONTENT.contains(key))
                 .collect(Collectors.toMap(Function.identity(), tag::get));
     }
 

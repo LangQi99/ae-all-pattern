@@ -54,6 +54,21 @@ class RestoredJobPatternsTest {
         assertEquals(Map.of(of64, 1L, of36, 1L), tasks);
     }
 
+    /** UELM's build of AE2 stores an author in every pattern, and a job can be older than the switch to it. */
+    @Test
+    void anAuthorDoesNotMakeAnotherPattern() {
+        ItemStack encoded = definition("bricks").toStack();
+        encoded.getOrCreateTag().putString("author", "");
+        AggregatePatternDetails published = child("bricks", AEItemKey.of(encoded));
+        network.publish(published);
+        Map<IPatternDetails, Long> tasks = tasks(new Decoded(definition("bricks")), 3L);
+        tasks.put(new Decoded(new ScaledAggregatePatternDetails(child("bricks"), 64).getDefinition()), 1L);
+
+        network.restore(tasks, 100);
+
+        assertEquals(Map.of(published, 3L, new ScaledAggregatePatternDetails(published, 64), 1L), tasks);
+    }
+
     @Test
     void aTaskWaitsUntilItsPatternIsPublished() {
         IPatternDetails decoded = new Decoded(definition("bricks"));
@@ -130,7 +145,8 @@ class RestoredJobPatternsTest {
     @Test
     void aRecipeOfThePatternLinkerIsKnownByWhatItMakesFromWhat() {
         IPatternDetails renumbered = new Decoded(definition("linker:furnace:after:options=1:inputs=a", "paper", ""));
-        network.publish(new Decoded(definition("linker:furnace:other:options=1:inputs=b", "feather", "")), renumbered);
+        network.publish(new Decoded(definition("linker:smoker:after:options=1:inputs=a", "paper", "")),
+                new Decoded(definition("linker:furnace:other:options=1:inputs=b", "feather", "")), renumbered);
         Map<IPatternDetails, Long> tasks =
                 tasks(new Decoded(definition("linker:furnace:before:options=1:inputs=a", "paper", "")), 3L);
 
@@ -139,33 +155,111 @@ class RestoredJobPatternsTest {
         assertEquals(Map.of(renumbered, 3L), tasks);
     }
 
-    /** A second machine can offer the same craft while the job's own pattern is still being expanded. */
+    /** Another provider can offer the same craft while the job's own pattern is still being expanded. */
     @Test
     void theOwnPatternHasTimeToAppear() {
-        IPatternDetails decoded = new Decoded(definition("aggregate:furnace:options=1", "paper", ""));
-        network.publish(child("aggregate:blast-furnace:options=1", "paper", ""));
+        IPatternDetails decoded = new Decoded(definition("aggregate:first:options=1", "paper", "kjs/emerald"));
+        network.publish(child("aggregate:second:options=1", "paper", "kjs/emerald_2"));
         Map<IPatternDetails, Long> tasks = tasks(decoded, 3L);
 
         network.run(tasks, 0, 590);
         assertEquals(Map.of(decoded, 3L), tasks);
 
-        IPatternDetails own = child("aggregate:furnace:options=1", "paper", "");
+        IPatternDetails own = child("aggregate:first:options=1", "paper", "kjs/emerald");
         network.publish(own);
         network.run(tasks, 590, 620);
         assertEquals(Map.of(own, 3L), tasks);
     }
 
+    /** The chunk of a provider can be unloaded for a while. A stand-in that cannot work must not keep the task. */
+    @Test
+    void aTaskReturnsToItsOwnPattern() {
+        IPatternDetails own = child("aggregate:first:options=1", "paper", "kjs/emerald");
+        IPatternDetails other = child("aggregate:second:options=1", "paper", "kjs/emerald_2");
+        network.publish(other);
+        Map<IPatternDetails, Long> tasks = tasks(own, 3L);
+        network.run(tasks, 0, 700);
+        assertEquals(Map.of(other, 3L), tasks);
+
+        network.publish(own);
+        network.run(tasks, 700, 720);
+        assertEquals(Map.of(own, 3L), tasks);
+    }
+
+    @Test
+    void theNextJobKeepsThePatternsItWasPlannedWith() {
+        IPatternDetails own = child("aggregate:first:options=1", "paper", "kjs/emerald");
+        IPatternDetails other = child("aggregate:second:options=1", "paper", "kjs/emerald_2");
+        network.publish(other);
+        network.run(tasks(own, 3L), 0, 700);
+
+        network.publish(own);
+        Map<IPatternDetails, Long> next = tasks(other, 3L);
+        network.run(next, 700, 1400);
+
+        assertEquals(Map.of(other, 3L), next);
+    }
+
+    /** One task whose provider is gone for good must not shorten the time of the others. */
+    @Test
+    void everyTaskWaitsForItsOwnPattern() {
+        IPatternDetails gone = child("aggregate:gone:options=1", "feather", "kjs/emerald_3");
+        IPatternDetails own = child("aggregate:first:options=1", "paper", "kjs/emerald");
+        IPatternDetails other = child("aggregate:second:options=1", "paper", "kjs/emerald_2");
+        network.publish(own);
+        Map<IPatternDetails, Long> tasks = tasks(own, 3L);
+        tasks.put(gone, 1L);
+        network.run(tasks, 0, 590);
+
+        network.publishOnly(other);
+        network.run(tasks, 590, 1180);
+        assertEquals(Map.of(own, 3L, gone, 1L), tasks);
+
+        network.run(tasks, 1180, 1300);
+        assertEquals(Map.of(other, 3L, gone, 1L), tasks);
+    }
+
+    /**
+     * Machine recipes of an aggregate pattern name no recipe id, so their own pattern always comes back. Another
+     * machine may make the product only by chance, or its provider may refuse doubled crafts.
+     */
+    @Test
+    void aMachineRecipeWaitsForItsOwnPattern() {
+        AggregatePatternDetails own = child("aggregate:furnace:options=1", "paper", "");
+        IPatternDetails single = new Decoded(own.getDefinition());
+        IPatternDetails doubled = new Decoded(new ScaledAggregatePatternDetails(own, 64).getDefinition());
+        network.publish(child("aggregate:blast-furnace:options=1", "paper", ""));
+        Map<IPatternDetails, Long> tasks = tasks(single, 3L);
+        tasks.put(doubled, 1L);
+
+        network.run(tasks, 0, 1400);
+
+        assertEquals(Map.of(single, 3L, doubled, 1L), tasks);
+    }
+
+    /** A stonecutting pattern does not say how many pieces it makes. */
+    @Test
+    void anotherAmountIsAnotherCraft() {
+        IPatternDetails four = new Decoded(definition("aggregate:first:options=1", "paper", "kjs/slab"), 4);
+        network.publish(new Decoded(definition("aggregate:second:options=1", "paper", "kjs/slab_2"), 2));
+        Map<IPatternDetails, Long> tasks = tasks(four, 3L);
+
+        network.run(tasks, 0, 1400);
+
+        assertEquals(Map.of(four, 3L), tasks);
+    }
+
     /** The first player who joins scans the recipes again, and the patterns get their present recipe ids. */
     @Test
-    void aTaskIsFoundAgainWhenItsPatternChangesLater() {
+    void theOwnPatternIsKnownUnderAnotherRecipeId() {
         network.publish(child("aggregate:second:options=1", "paper", "kjs/emerald_2"));
         Map<IPatternDetails, Long> tasks =
                 tasks(new Decoded(definition("aggregate:first:options=1", "paper", "kjs/emerald")), 3L);
         network.run(tasks, 0, 700);
 
         IPatternDetails scanned = child("aggregate:first:options=1", "paper", "kjs/emerald_2");
-        network.publishOnly(scanned);
-        network.run(tasks, 700, 1400);
+        network.publish(scanned);
+        network.run(tasks, 700, 720);
 
         assertEquals(Map.of(scanned, 3L), tasks);
     }
@@ -185,11 +279,11 @@ class RestoredJobPatternsTest {
     /** If both took the only pattern, the crafts of one would be lost. */
     @Test
     void ofTwoTasksWithOneCraftTheSecondWaitsForTheFirst() {
-        IPatternDetails published = child("aggregate:third:options=1", "paper", "");
+        IPatternDetails published = child("aggregate:third:options=1", "paper", "kjs/emerald_3");
         network.publish(published);
         Map<IPatternDetails, Long> tasks =
-                tasks(new Decoded(definition("aggregate:first:options=1", "paper", "")), 3L);
-        tasks.put(new Decoded(definition("aggregate:second:options=1", "paper", "")), 3L);
+                tasks(new Decoded(definition("aggregate:first:options=1", "paper", "kjs/emerald")), 3L);
+        tasks.put(new Decoded(definition("aggregate:second:options=1", "paper", "kjs/emerald_2")), 3L);
 
         network.run(tasks, 0, 1400);
         assertEquals(2, tasks.size());
@@ -197,19 +291,6 @@ class RestoredJobPatternsTest {
 
         network.run(tasks, 1400, 2100);
         assertEquals(Map.of(published, 3L), tasks);
-    }
-
-    /** A pattern of the Pattern Linker cannot be doubled, so it would make one instead of 64. */
-    @Test
-    void doubledTasksKeepTheirMultipliersUnderAnotherId() {
-        AggregatePatternDetails published = child("aggregate:second:options=1", "paper", "");
-        network.publish(new Decoded(definition("linker:furnace:key:options=1", "paper", "")), published);
-        IPatternDetails before = new ScaledAggregatePatternDetails(child("aggregate:first:options=1", "paper", ""), 64);
-        Map<IPatternDetails, Long> tasks = tasks(new Decoded(before.getDefinition()), 1L);
-
-        network.run(tasks, 0, 700);
-
-        assertEquals(Map.of(new ScaledAggregatePatternDetails(published, 64), 1L), tasks);
     }
 
     private static Map<IPatternDetails, Long> tasks(IPatternDetails pattern, long crafts) {
@@ -246,7 +327,11 @@ class RestoredJobPatternsTest {
     }
 
     /** The same pattern as AE2 reads it from the saved job. */
-    private record Decoded(AEItemKey definition) implements IPatternDetails {
+    private record Decoded(AEItemKey definition, int amount) implements IPatternDetails {
+        private Decoded(AEItemKey definition) {
+            this(definition, 1);
+        }
+
         @Override
         public AEItemKey getDefinition() {
             return definition;
@@ -259,7 +344,7 @@ class RestoredJobPatternsTest {
 
         @Override
         public GenericStack[] getOutputs() {
-            return new GenericStack[]{new GenericStack(AEItemKey.of(Items.BRICKS), 1)};
+            return new GenericStack[]{new GenericStack(AEItemKey.of(Items.BRICKS), amount)};
         }
     }
 

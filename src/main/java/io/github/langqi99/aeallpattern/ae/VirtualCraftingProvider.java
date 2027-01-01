@@ -240,7 +240,7 @@ public final class VirtualCraftingProvider implements ICraftingProvider {
                         aggregateRecipe,
                         options,
                         linkerLevel,
-                        "linker:" + binding.bindingId() + ":" + route.stableKey());
+                        AggregatePatternExpander.LINKER + binding.bindingId() + ":" + route.stableKey());
                 if (processed == null) {
                     continue;
                 }
@@ -400,7 +400,7 @@ public final class VirtualCraftingProvider implements ICraftingProvider {
                             aggregateRecipe,
                             options,
                             linkerLevel,
-                            "linker:" + binding.bindingId() + ":" + route.stableKey());
+                            AggregatePatternExpander.LINKER + binding.bindingId() + ":" + route.stableKey());
                     if (processed != null) {
                         rebuilt.put(
                                 new VirtualPatternDetails(patternKey, processed),

@@ -113,6 +113,7 @@ Neo ECO pattern bus, PackagedAuto packaging provider, Crazy Pattern Provider, ME
 | --- | --- | --- | --- | --- | --- |
 | C1 | Rejoin | Leave and re-enter the world, touch no pattern | Children still craftable | | |
 | C2 | Server restart | Restart the dedicated server, touch no pattern | Children still craftable | | |
+| C3 | Running job across a restart (GameTests swap the recipe ids; here KubeJS renumbers them for real) | Order a large amount, restart the server while the job runs, join again | The job goes on about a minute after joining, without a new order | | |
 
 ### D. Generic keys
 

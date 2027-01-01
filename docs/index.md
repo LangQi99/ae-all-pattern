@@ -52,7 +52,7 @@
 - [故障排查](operations/troubleshooting.md)
 - [玩家反馈模板](operations/support-template.md)
 - [1.20.1 问题分类（2026-12-09）](operations/issue-triage-2026-12-mc1201.md)（英文）
-- 发布说明：[0.2.6](release/0.2.6.md)、[0.2.7](release/0.2.7.md)、[0.2.8](release/0.2.8.md)、[0.2.12-beta.1](release/0.2.12-beta.1.md)；其他版本见[更新日志](../CHANGELOG.md)
+- 发布说明：[0.2.6](release/0.2.6.md)、[0.2.7](release/0.2.7.md)、[0.2.8](release/0.2.8.md)、[0.2.12-beta.1](release/0.2.12-beta.1.md)、[0.2.12-beta.2](release/0.2.12-beta.2.md)；其他版本见[更新日志](../CHANGELOG.md)
 - [介绍视频录制脚本](video-recording-script.zh-CN.md)
 
 ## 决策与计划

@@ -3,9 +3,9 @@
 ## 0.2.12-beta.3 - 2027-01-01
 
 - Fix jobs that waited forever when they were ordered in the first moments after an aggregate pattern was inserted or the world was loaded, for example by an export bus with a crafting card. AE2's pattern provider, and providers without support of their own in this mod, offered the first recipe under a placeholder that vanished once all recipes were ready.
-- A running job returns to its own pattern. When a pattern has no provider for half a minute, another one with the same recipe takes over. In 0.2.12-beta.2 that was for good, so a job hung when the other machine could not work, even though its own pattern was back. Machine recipes of an aggregate pattern now always wait for their own pattern, because another machine may make the product only by chance. Jobs also find their patterns after AE2 was replaced by the UELM build, which stores an author in every pattern.
+- A running job returns to its own pattern. When a pattern has no provider for half a minute, another one with the same recipe takes over; for the All Pattern Linker that can be another bound machine. In 0.2.12-beta.2 that was for good, so a job hung when the other machine could not work, even though its own pattern was back. It is still for good when the server restarts or the crafting CPU is unloaded in the meantime. A machine recipe of an aggregate pattern is no longer replaced by one of another machine, because that one may make the product only by chance. Jobs also find their patterns after AE2 was replaced by the UELM build, which stores an author in every pattern.
 - Fix stonecutting jobs that made another product of the same block when the ID of their recipe belonged to another recipe after a modpack update.
-- The limits named for 0.2.12-beta.2 were incomplete. After their IDs changed, crafting recipes that make different amounts of one product are also found only once a player joins. Unbinding a machine and binding it again gives its recipes new patterns, so running jobs lose theirs.
+- The limits named for 0.2.12-beta.2 were incomplete. After their IDs changed, crafting recipes that make different amounts of one product are also found only once a player joins. A job still loses its pattern when an update changes the recipe itself, for example the items that an ingredient accepts.
 
 ## 0.2.12-beta.2 - 2027-01-01
 

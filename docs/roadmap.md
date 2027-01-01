@@ -69,7 +69,7 @@ Phase 0–5 记录初始建设阶段，Phase 6 汇总之后已完成的主要工
 - [x] M1（0.2.11-beta.4）：优先原料，修复 LangQi99/ae-all-pattern#53（[设计](superpowers/specs/2026-12-24-preferred-ingredients-design.md)、[计划](superpowers/plans/2026-12-24-preferred-ingredients.md)）。
 - [x] 0.2.12-beta.1：可逆配方规则识别接受多种方块变体的配方；合成确认界面的缺料简短提示（[设计](superpowers/specs/2026-12-27-compress-and-short-missing-design.md)、[计划](superpowers/plans/2026-12-27-compress-and-short-missing.md)）。
 - [x] 0.2.12-beta.2：服务器重启后继续进行中的合成任务，配方 ID 改变时也能识别；PackagedAuto 可为组合封包合成器生成封包。
-- [x] 0.2.12-beta.3：刚放入聚合样板或刚加载世界时下单的任务不再一直等待；任务会换回自己的样板；切石任务保持原有产物。
+- [x] 0.2.12（正式版）：刚放入聚合样板或刚加载世界时下单的任务不再一直等待；任务会换回自己的样板；切石任务保持原有产物。
 - [ ] M2：选择界面的查找、说明与整理。
 - [ ] M3：路由器优先使用现有库存，并说明选择原因。
 - [ ] M4：在样板与玩家之间共享规则。

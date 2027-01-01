@@ -3,7 +3,9 @@ package io.github.langqi99.aeallpattern.aggregate;
 import appeng.api.crafting.IPatternDetails;
 import appeng.api.crafting.PatternDetailsHelper;
 import appeng.api.stacks.AEItemKey;
+import appeng.api.stacks.AEKey;
 import appeng.core.definitions.AEItems;
+import appeng.crafting.pattern.AEStonecuttingPattern;
 import io.github.langqi99.aeallpattern.AeAllPattern;
 import io.github.langqi99.aeallpattern.registry.ModDataComponents;
 import java.util.Arrays;
@@ -82,6 +84,22 @@ public final class RenumberedRecipe {
         return id != null && id.equals(idWithoutRecipe(second)) && haveSameContent(first, second)
                 // Stonecutting and smithing patterns do not store how much they make.
                 && Arrays.equals(first.getOutputs(), second.getOutputs());
+    }
+
+    /**
+     * What the pattern made when it was saved. AE2 reads a stonecutting pattern by the id of its recipe alone, so
+     * after a shift of the ids it can make something else. This runs in the tick of a crafting CPU and must not throw.
+     */
+    public static AEKey product(IPatternDetails pattern) {
+        AEKey made = pattern.getPrimaryOutput().what();
+        if (pattern instanceof AEStonecuttingPattern) {
+            CompoundTag tag = pattern.getDefinition().getTag();
+            AEItemKey stored = tag == null ? null : AEItemKey.fromTag(tag.getCompound("out"));
+            if (stored != null && !(made instanceof AEItemKey item && item.getItem() == stored.getItem())) {
+                return stored;
+            }
+        }
+        return made;
     }
 
     private static @Nullable String id(IPatternDetails pattern) {

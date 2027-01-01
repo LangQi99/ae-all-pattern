@@ -928,7 +928,9 @@ public final class AggregatePatternExpander {
         }
         AEItemKey input = acceptedItem(aggregate, recipe.getIngredients().get(0)::test, level);
         AEItemKey output = itemKey(aggregate.outputs().get(0));
-        if (input == null || output == null) {
+        // AE2 reads the product from the recipe, and a shifted id can name another cut of the same input.
+        if (input == null || output == null
+                || !recipe.getResultItem(level.registryAccess()).is(output.getItem())) {
             return ItemStack.EMPTY;
         }
         return PatternDetailsHelper.encodeStonecuttingPattern(

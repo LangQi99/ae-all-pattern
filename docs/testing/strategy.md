@@ -55,7 +55,7 @@ python tools/check_docs.py
 | `viewer-unit-tests` | JEI 与 EMI/TMRV 扫描器测试 |
 | `client-smoke` | 开发环境客户端启动到标题界面：JEI、EMI/TMRV、仅 EMI、无配方查看器 |
 | `gametest` | 各模组组合的无界面 GameTest，包括最小 AE2、供应器附属、PackagedAuto 与 Project Infinity 版本组合 |
-| `restart-persistence` | 保存世界后在新进程中重新打开，聚合样板仍可下单，进行中的合成任务会完成；分别使用最小 AE2 与 Project Infinity 版本组合（智能翻倍、量子计算机） |
+| `restart-persistence` | 保存世界后在新进程中重新打开，聚合样板仍可下单，进行中的合成任务会完成，配方 ID 改变时也是如此；分别使用最小 AE2 与 Project Infinity 版本组合（智能翻倍、量子计算机） |
 
 `.github/workflows/provider-compat.yml` 另外验证供应器附属的存档重开。
 

@@ -1,6 +1,8 @@
 # Changelog
 
-## 0.2.12-beta.3 - 2027-01-01
+## 0.2.12 - 2027-01-01
+
+First full release since 0.2.8. It contains everything listed under the two betas below, and these corrections:
 
 - Fix jobs that waited forever when they were ordered in the first moments after an aggregate pattern was inserted or the world was loaded, for example by an export bus with a crafting card. AE2's pattern provider, and providers without support of their own in this mod, offered the first recipe under a placeholder that vanished once all recipes were ready.
 - A running job returns to its own pattern. When a pattern has no provider for half a minute, another one with the same recipe takes over; for the All Pattern Linker that can be another bound machine. In 0.2.12-beta.2 that was for good, so a job hung when the other machine could not work, even though its own pattern was back. It is still for good when the server restarts or the crafting CPU is unloaded in the meantime. A machine recipe of an aggregate pattern is no longer replaced by one of another machine, because that one may make the product only by chance.

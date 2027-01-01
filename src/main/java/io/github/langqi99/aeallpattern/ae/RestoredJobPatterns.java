@@ -107,8 +107,9 @@ public final class RestoredJobPatterns {
             IPatternDetails pattern, Collection<IPatternDetails> candidates, Set<IPatternDetails> taken,
             BiPredicate<IPatternDetails, IPatternDetails> same) {
         long multiplier = ModDataComponents.getVirtualPatternMultiplier(pattern.getDefinition().getReadOnlyStack());
+        IPatternDetails single = pattern instanceof ScaledAggregatePatternDetails doubled ? doubled.getOriginal() : pattern;
         for (IPatternDetails candidate : candidates) {
-            if (!same.test(pattern, candidate)) {
+            if (!same.test(single, candidate)) {
                 continue;
             }
             IPatternDetails published = multiplied(candidate, multiplier);

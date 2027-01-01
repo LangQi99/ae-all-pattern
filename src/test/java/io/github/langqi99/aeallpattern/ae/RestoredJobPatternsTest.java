@@ -13,6 +13,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -291,6 +292,28 @@ class RestoredJobPatternsTest {
 
         network.run(tasks, 1400, 2100);
         assertEquals(Map.of(published, 3L), tasks);
+    }
+
+    /** The stand-in of a finished task must not move a later owner of the same pattern. */
+    @Test
+    void aFinishedStandInLeavesNothingBehind() {
+        IPatternDetails first = new Decoded(definition("aggregate:first:options=1", "paper", "kjs/emerald"));
+        IPatternDetails second = new Decoded(definition("aggregate:second:options=1", "paper", "kjs/emerald_2"));
+        Map<IPatternDetails, Long> tasks = new LinkedHashMap<>();
+        tasks.put(first, 3L);
+        tasks.put(second, 1L);
+        network.run(tasks, 0, 600);
+
+        IPatternDetails other = child("aggregate:second:options=1", "paper", "kjs/emerald_2");
+        network.publish(other);
+        network.run(tasks, 600, 620);
+        assertEquals(3L, tasks.remove(other), "the first task did not take the pattern of the second");
+        network.run(tasks, 620, 640);
+        assertEquals(Map.of(other, 1L), tasks);
+
+        network.publish(child("aggregate:first:options=1", "paper", "kjs/emerald"));
+        network.run(tasks, 640, 660);
+        assertEquals(Map.of(other, 1L), tasks);
     }
 
     private static Map<IPatternDetails, Long> tasks(IPatternDetails pattern, long crafts) {

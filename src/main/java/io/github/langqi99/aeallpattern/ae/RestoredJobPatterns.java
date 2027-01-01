@@ -63,6 +63,9 @@ public final class RestoredJobPatterns {
             ownPatterns.clear();
             missingSince.clear();
         }
+        // A finished task is gone from the job, and another one can get its pattern as its own.
+        ownPatterns.keySet().retainAll(tasks.keySet());
+        missingSince.keySet().retainAll(tasks.keySet());
         for (IPatternDetails task : List.copyOf(tasks.keySet())) {
             boolean provided = hasProvider.test(task);
             if (provided) {

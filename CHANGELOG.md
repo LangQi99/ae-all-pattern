@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.12-beta.2 - 2027-01-01
 
 - PackagedAuto packages for the combination crafter (Extended Crafting) are also built when its recipes have no separate centre item, as on 1.20.1. Extended Crafting 7.0.7, the version tested here, was not affected.
 - Running crafting jobs go on after a server restart, or after the chunk of the crafting CPU was unloaded. Until now a job with recipes of an aggregate pattern or of the All Pattern Linker waited forever and had to be cancelled. This works on AE2's crafting CPUs and on the quantum computer of Advanced AE, also for crafts that ExtendedAE Plus Smart Doubling has grouped. The computers of Neo ECO AE Extension and AE2 Lightning Tech are not covered yet. A Linker still misses a machine two or more chunks away, or in another dimension, if that chunk loads after the Linker: its recipes, and jobs that need them, then wait for the next `/reload`.

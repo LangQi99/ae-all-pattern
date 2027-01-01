@@ -10,6 +10,10 @@
 
 **把一台机器的整套配方装进一张 AE 样板，再让 AE 为每次订单选择合适的路线。**
 
+**Two versions in every release:** this branch is for Minecraft 1.21.1 with NeoForge, the branch [`mc/1.20.1`](https://github.com/LangQi99/ae-all-pattern/tree/mc/1.20.1) for Minecraft 1.20.1 with Forge. Each [release](https://github.com/LangQi99/ae-all-pattern/releases) contains one file for each of them.
+
+**每次发布都包含两个版本：** 本分支对应 Minecraft 1.21.1（NeoForge），[`mc/1.20.1`](https://github.com/LangQi99/ae-all-pattern/tree/mc/1.20.1) 分支对应 Minecraft 1.20.1（Forge）。每个[发布页面](https://github.com/LangQi99/ae-all-pattern/releases)都为两者各提供一个文件。
+
 [CurseForge](https://www.curseforge.com/minecraft/mc-mods/ae-all-pattern-ae) · [Releases](https://github.com/LangQi99/ae-all-pattern/releases) · [Changelog](CHANGELOG.md) · [Issues](https://github.com/LangQi99/ae-all-pattern/issues) · [中文说明](#中文说明)
 
 ## English
@@ -109,7 +113,7 @@ The routing engine is bundled inside this mod. Thunderbolt and AE2 Lightning Tec
 
 | Component | Support |
 | --- | --- |
-| AE All Pattern | 0.2.12-beta.1 |
+| AE All Pattern | 0.2.12-beta.2 |
 | Minecraft | 1.21.1 |
 | Mod loader | NeoForge 21.1.233+ |
 | Java | 21 |
@@ -228,7 +232,7 @@ AE 全样板用于减少 AE2 自动化中重复编码、整理和维护成百上
 
 | 组件 | 支持情况 |
 | --- | --- |
-| AE 全样板 | 0.2.12-beta.1 |
+| AE 全样板 | 0.2.12-beta.2 |
 | Minecraft | 1.21.1 |
 | 模组加载器 | NeoForge 21.1.233+ |
 | Java | 21 |
